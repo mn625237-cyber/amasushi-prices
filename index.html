@@ -1179,7 +1179,7 @@ function logSearch(query) {
     if (q.length > 2 && q !== lastLoggedQuery) {
       lastLoggedQuery = q;
       db.collection('amasushi_searches').add({
-        timestamp: firebase.firestore.FieldValue.serverTimestamp(), query: q
+        timestamp: firebase.firestore.FieldValue.serverTimestamp()
       }).catch(() => {});
     }
   }, 2000);
@@ -1767,27 +1767,39 @@ async function loadDashboard() {
   todayStart.setHours(0,0,0,0);
 
   try {
-    const vSnap  = await db.collection('amasushi_visits').orderBy('timestamp', 'desc').get();
-    const visits = vSnap.docs.map(d => d.data());
-    const total  = visits.length;
-    const today  = visits.filter(v => v.timestamp?.toDate() >= todayStart).length;
-    const mobile = visits.filter(v => v.device === 'mobile').length;
+    const idToken = await authStateUser.getIdToken();
+    const statsResponse = await fetch('/api/admin-stats', {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+        'X-Day-Start-Ms': String(todayStart.getTime())
+      }
+    });
+    if (!statsResponse.ok) {
+      const errorData = await statsResponse.json().catch(() => ({}));
+      throw new Error(errorData.error || 'تعذّر تحميل إحصاءات لوحة التحكم');
+    }
+
+    const stats = await statsResponse.json();
+    const total = Number.isSafeInteger(stats.total) && stats.total >= 0 ? stats.total : 0;
+    const today = Number.isSafeInteger(stats.today) && stats.today >= 0 ? stats.today : 0;
+    const mobile = Number.isSafeInteger(stats.mobile) && stats.mobile >= 0 ? stats.mobile : 0;
+    const searchesToday = Number.isSafeInteger(stats.searchesToday) && stats.searchesToday >= 0
+      ? stats.searchesToday
+      : '—';
+    const recentVisits = Array.isArray(stats.recentVisits) ? stats.recentVisits : [];
+    const recentVisitsLimit = Number.isSafeInteger(stats.recentVisitsLimit) && stats.recentVisitsLimit > 0
+      ? stats.recentVisitsLimit
+      : 200;
     const mobPct = total > 0 ? Math.round(mobile / total * 100) + '%' : '0%';
 
-    let searchesToday = '—';
-    try {
-      const sSnap = await db.collection('amasushi_searches').get();
-      searchesToday = sSnap.docs.map(d => d.data())
-        .filter(s => s.timestamp?.toDate() >= todayStart).length;
-    } catch(e) {}
-
     const osCounts = {};
-    visits.forEach(v => { if(v.os) osCounts[v.os] = (osCounts[v.os] || 0) + 1; });
+    recentVisits.forEach(v => { if (v.os) osCounts[v.os] = (osCounts[v.os] || 0) + 1; });
     const osColors = ['#e67e22','#3b82f6','#22c55e','#a78bfa','#f59e0b','#ec4899'];
     const osHtml = Object.entries(osCounts)
       .sort((a,b) => b[1]-a[1]).slice(0, 6)
       .map(([lbl, cnt], i) => {
-        const pct = total > 0 ? Math.round(cnt/total*100) : 0;
+        const pct = recentVisits.length > 0 ? Math.round(cnt / recentVisits.length * 100) : 0;
         const clr = osColors[i % osColors.length];
         return `<div class="d-row">
           <div class="d-lbl">${escapeHtml(lbl || '—')}</div>
@@ -1798,9 +1810,9 @@ async function loadDashboard() {
         </div>`;
       }).join('') || '<div class="ao-loading">لا بيانات بعد</div>';
 
-    const recentHtml = visits.slice(0, 7).map(v => {
-      const t  = v.timestamp?.toDate();
-      const ts = t
+    const recentHtml = recentVisits.slice(0, 7).map(v => {
+      const t  = v.timestamp ? new Date(v.timestamp) : null;
+      const ts = t && !Number.isNaN(t.getTime())
         ? t.toLocaleDateString('ar-EG') + ' ' +
           t.toLocaleTimeString('ar-EG', {hour:'2-digit', minute:'2-digit'})
         : '—';
@@ -1835,7 +1847,7 @@ async function loadDashboard() {
       </div>
 
       <div class="ao-sec">
-        <div class="ao-sec-title">📱 توزيع الأجهزة</div>
+        <div class="ao-sec-title">📱 توزيع أنظمة التشغيل <span style="color:var(--adm-muted);font-weight:400">(آخر ${escapeHtml(recentVisitsLimit)} زيارة)</span></div>
         ${osHtml}
       </div>
 
