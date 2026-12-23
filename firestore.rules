@@ -19,12 +19,9 @@ service cloud.firestore {
     }
 
     function validSearch(data) {
-      return data.keys().hasAll(['timestamp', 'query'])
-        && data.keys().hasOnly(['timestamp', 'query'])
-        && data.timestamp == request.time
-        && data.query is string
-        && data.query.size() > 2
-        && data.query.size() <= 256;
+      return data.keys().hasAll(['timestamp'])
+        && data.keys().hasOnly(['timestamp'])
+        && data.timestamp == request.time;
     }
 
     function validArea(data) {
@@ -46,13 +43,13 @@ service cloud.firestore {
     }
 
     match /amasushi_visits/{visitId} {
-      allow read: if isAdmin();
+      allow read: if false;
       allow create: if validVisit(request.resource.data);
       allow update, delete: if false;
     }
 
     match /amasushi_searches/{searchId} {
-      allow read: if isAdmin();
+      allow read: if false;
       allow create: if validSearch(request.resource.data);
       allow update, delete: if false;
     }

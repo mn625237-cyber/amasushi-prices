@@ -1,14 +1,15 @@
-const admin = require('firebase-admin');
+const { cert, getApps, initializeApp } = require('firebase-admin/app');
+const { getAppCheck } = require('firebase-admin/app-check');
+const { FieldValue, getFirestore } = require('firebase-admin/firestore');
+const { getMessaging } = require('firebase-admin/messaging');
 
 // ── Init Firebase Admin (مرة واحدة فقط) ──
-if (!admin.apps.length) {
-  const credentials = JSON.parse(process.env.FIREBASE_CREDENTIALS);
-  admin.initializeApp({
-    credential: admin.credential.cert(credentials)
-  });
-}
+const app = getApps().length ? getApps()[0] : initializeApp({
+  credential: cert(JSON.parse(process.env.FIREBASE_CREDENTIALS))
+});
+const appCheck = getAppCheck(app);
+const db = getFirestore(app);
 
-const db = admin.firestore();
 const ADMIN_UID = 'jmarGOcrLfd0ryIk2fS3mgltqC73';
 const APP_ID = '1:972743740267:web:24eb04cf828b545a41da2e';
 const ALLOWED_ORIGIN = 'https://amasushi-prices.vercel.app';
@@ -16,22 +17,16 @@ const PAYLOAD_LIMITS = { os: 80, browser: 40, device: 80 };
 
 function validatePayload(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
-
   const fields = Object.keys(PAYLOAD_LIMITS);
   if (Object.keys(body).some(key => !fields.includes(key))) return null;
-
   const result = {};
   for (const field of fields) {
     const value = body[field];
     if (typeof value !== 'string') return null;
-
     const normalized = value.trim();
-    if (!normalized || normalized.length > PAYLOAD_LIMITS[field] || /[\u0000-\u001f\u007f]/.test(normalized)) {
-      return null;
-    }
+    if (!normalized || normalized.length > PAYLOAD_LIMITS[field] || /[\u0000-\u001f\u007f]/.test(normalized)) return null;
     result[field] = normalized;
   }
-
   return result;
 }
 
@@ -76,7 +71,7 @@ module.exports = async (req, res) => {
   }
 
   try {
-    const decodedToken = await admin.appCheck().verifyToken(appCheckToken);
+    const decodedToken = await appCheck.verifyToken(appCheckToken);
     if (decodedToken.appId !== APP_ID) {
       console.info('[notify]', 'app_id_mismatch');
       return res.status(401).json({ error: 'app_id_mismatch' });
@@ -116,7 +111,7 @@ module.exports = async (req, res) => {
     const legacyToken = typeof stored.token === 'string' && stored.token.trim()
       ? [stored.token]
       : [];
-    tokens = [...new Set([...legacyToken, ...storedTokens])].slice(0, 10);
+    tokens = [...new Set([...legacyToken, ...storedTokens])];
     if (!tokens.length) {
       console.info('[notify]', 'no_token_doc');
       return res.status(200).json({ success: false, note: 'Empty token' });
@@ -138,41 +133,49 @@ module.exports = async (req, res) => {
 
   // ── إرسال FCM — data-only payload ──
   try {
-    const response = await admin.messaging().sendEachForMulticast({
-      tokens,
-      data: {
-        title: notifTitle,
-        body: notifBody
-      },
-      webpush: {
-        headers: { Urgency: 'high' },
-        fcmOptions: {
-          link: ALLOWED_ORIGIN
+    const messaging = getMessaging(app);
+    let successCount = 0;
+    const batchSize = 500;
+
+    for (let offset = 0; offset < tokens.length; offset += batchSize) {
+      const tokenBatch = tokens.slice(offset, offset + batchSize);
+      const response = await messaging.sendEachForMulticast({
+        tokens: tokenBatch,
+        data: {
+          title: notifTitle,
+          body: notifBody
+        },
+        webpush: {
+          headers: { Urgency: 'high' },
+          fcmOptions: {
+            link: ALLOWED_ORIGIN
+          }
         }
-      }
-    });
+      });
+      successCount += response.successCount;
 
-    const invalidTokens = response.responses
-      .map((result, index) => ({ result, token: tokens[index] }))
-      .filter(({ result }) => !result.success && [
-        'messaging/registration-token-not-registered',
-        'messaging/invalid-registration-token'
-      ].includes(result.error?.code))
-      .map(({ token }) => token);
+      const invalidTokens = response.responses
+        .map((result, index) => ({ result, token: tokenBatch[index] }))
+        .filter(({ result }) => !result.success && [
+          'messaging/registration-token-not-registered',
+          'messaging/invalid-registration-token'
+        ].includes(result.error?.code))
+        .map(({ token }) => token);
 
-    if (invalidTokens.length) {
-      try {
-        await tokenRef.update({
-          tokens: admin.firestore.FieldValue.arrayRemove(...invalidTokens)
-        });
-        console.info('[notify]', 'fcm_token_pruned', invalidTokens.length);
-      } catch (e) {
-        console.info('[notify]', 'firestore_error', e.code);
+      if (invalidTokens.length) {
+        try {
+          await tokenRef.update({
+            tokens: FieldValue.arrayRemove(...invalidTokens)
+          });
+          console.info('[notify]', 'fcm_token_pruned', invalidTokens.length);
+        } catch (e) {
+          console.info('[notify]', 'firestore_error', e.code);
+        }
       }
     }
 
-    if (response.successCount > 0) {
-      console.info('[notify]', 'fcm_sent', response.successCount);
+    if (successCount > 0) {
+      console.info('[notify]', 'fcm_sent', successCount);
       return res.status(200).json({ success: true });
     }
 
