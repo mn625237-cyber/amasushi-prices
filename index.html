@@ -28,9 +28,9 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/fuse.js/7.0.0/fuse.min.js"></script>
 
 <!-- Firebase SDK -->
-<script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-app-check-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.14.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.14.0/firebase-app-check-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.14.0/firebase-firestore-compat.js"></script>
 <!-- firebase-auth-compat.js: lazy — يُحمَّل عند أول استخدام للمصادقة -->
 <!-- firebase-messaging-compat.js: Lazy — يُحمَّل فقط عند تسجيل دخول الأدمن -->
 
@@ -937,7 +937,7 @@ function loadFirebaseAuth() {
   if (!authLoadPromise) {
     authLoadPromise = new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = 'https://www.gstatic.com/firebasejs/10.7.0/firebase-auth-compat.js';
+      script.src = 'https://www.gstatic.com/firebasejs/12.14.0/firebase-auth-compat.js';
       script.async = true;
       script.onload = () => {
         try {
@@ -965,7 +965,7 @@ function loadFirebaseMessaging() {
   if (!messagingLoadPromise) {
     messagingLoadPromise = new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = 'https://www.gstatic.com/firebasejs/10.7.0/firebase-messaging-compat.js';
+      script.src = 'https://www.gstatic.com/firebasejs/12.14.0/firebase-messaging-compat.js';
       script.async = true;
       script.onload = () => {
         try {
@@ -1149,38 +1149,46 @@ function logVisit() {
     if (brand) os += ' · ' + brand;
     else os += ' · ' + model.split(' ')[0]; // fallback: أول كلمة من الموديل
   }
-  db.collection('amasushi_visits').add({
-    timestamp: firebase.firestore.FieldValue.serverTimestamp(),
-    device, browser, os
-  }).catch(() => {});
-
-  // ── Push Notification — fire and forget ──
-  if (appCheck) {
-    appCheck.getToken(false).then(tokenResponse => {
-      if (!tokenResponse || !tokenResponse.token) return;
-      return fetch('/api/notify', {
-        method: 'POST',
-        headers: {
-          'Content-Type':        'application/json',
-          'X-Firebase-AppCheck': tokenResponse.token,
-          'X-Timestamp':         String(Date.now())
-        },
-        body: JSON.stringify({ os, browser, device })
-      });
-    }).catch(() => {});
-  }
+  const eventId = createAnalyticsEventId();
+  postAnalyticsEvent({ type: 'visit', eventId, device, browser, os }).catch(() => {});
+  postAppCheckRequest('/api/notify', { eventId, os, browser, device }).catch(() => {});
 }
 
 let searchLogTimer, lastLoggedQuery = '';
+function createAnalyticsEventId() {
+  if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  window.crypto.getRandomValues(bytes);
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function postAppCheckRequest(path, body) {
+  if (!appCheck || typeof appCheck.getLimitedUseToken !== 'function') return Promise.resolve(null);
+  return appCheck.getLimitedUseToken().then(tokenResponse => {
+    if (!tokenResponse || !tokenResponse.token) return null;
+    return fetch(path, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Firebase-AppCheck': tokenResponse.token,
+        'X-Timestamp': String(Date.now())
+      },
+      body: JSON.stringify(body)
+    });
+  });
+}
+
+function postAnalyticsEvent(event) {
+  return postAppCheckRequest('/api/analytics', event);
+}
+
 function logSearch(query) {
   clearTimeout(searchLogTimer);
   searchLogTimer = setTimeout(() => {
     const q = query.trim();
     if (q.length > 2 && q !== lastLoggedQuery) {
       lastLoggedQuery = q;
-      db.collection('amasushi_searches').add({
-        timestamp: firebase.firestore.FieldValue.serverTimestamp(), query: q
-      }).catch(() => {});
+      postAnalyticsEvent({ type: 'search', eventId: createAnalyticsEventId() }).catch(() => {});
     }
   }, 2000);
 }
@@ -1767,27 +1775,39 @@ async function loadDashboard() {
   todayStart.setHours(0,0,0,0);
 
   try {
-    const vSnap  = await db.collection('amasushi_visits').orderBy('timestamp', 'desc').get();
-    const visits = vSnap.docs.map(d => d.data());
-    const total  = visits.length;
-    const today  = visits.filter(v => v.timestamp?.toDate() >= todayStart).length;
-    const mobile = visits.filter(v => v.device === 'mobile').length;
+    const idToken = await authStateUser.getIdToken();
+    const statsResponse = await fetch('/api/admin-stats', {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+        'X-Day-Start-Ms': String(todayStart.getTime())
+      }
+    });
+    if (!statsResponse.ok) {
+      const errorData = await statsResponse.json().catch(() => ({}));
+      throw new Error(errorData.error || 'تعذّر تحميل إحصاءات لوحة التحكم');
+    }
+
+    const stats = await statsResponse.json();
+    const total = Number.isSafeInteger(stats.total) && stats.total >= 0 ? stats.total : 0;
+    const today = Number.isSafeInteger(stats.today) && stats.today >= 0 ? stats.today : 0;
+    const mobile = Number.isSafeInteger(stats.mobile) && stats.mobile >= 0 ? stats.mobile : 0;
+    const searchesToday = Number.isSafeInteger(stats.searchesToday) && stats.searchesToday >= 0
+      ? stats.searchesToday
+      : '—';
+    const recentVisits = Array.isArray(stats.recentVisits) ? stats.recentVisits : [];
+    const recentVisitsLimit = Number.isSafeInteger(stats.recentVisitsLimit) && stats.recentVisitsLimit > 0
+      ? stats.recentVisitsLimit
+      : 200;
     const mobPct = total > 0 ? Math.round(mobile / total * 100) + '%' : '0%';
 
-    let searchesToday = '—';
-    try {
-      const sSnap = await db.collection('amasushi_searches').get();
-      searchesToday = sSnap.docs.map(d => d.data())
-        .filter(s => s.timestamp?.toDate() >= todayStart).length;
-    } catch(e) {}
-
     const osCounts = {};
-    visits.forEach(v => { if(v.os) osCounts[v.os] = (osCounts[v.os] || 0) + 1; });
+    recentVisits.forEach(v => { if (v.os) osCounts[v.os] = (osCounts[v.os] || 0) + 1; });
     const osColors = ['#e67e22','#3b82f6','#22c55e','#a78bfa','#f59e0b','#ec4899'];
     const osHtml = Object.entries(osCounts)
       .sort((a,b) => b[1]-a[1]).slice(0, 6)
       .map(([lbl, cnt], i) => {
-        const pct = total > 0 ? Math.round(cnt/total*100) : 0;
+        const pct = recentVisits.length > 0 ? Math.round(cnt / recentVisits.length * 100) : 0;
         const clr = osColors[i % osColors.length];
         return `<div class="d-row">
           <div class="d-lbl">${escapeHtml(lbl || '—')}</div>
@@ -1798,9 +1818,9 @@ async function loadDashboard() {
         </div>`;
       }).join('') || '<div class="ao-loading">لا بيانات بعد</div>';
 
-    const recentHtml = visits.slice(0, 7).map(v => {
-      const t  = v.timestamp?.toDate();
-      const ts = t
+    const recentHtml = recentVisits.slice(0, 7).map(v => {
+      const t  = v.timestamp ? new Date(v.timestamp) : null;
+      const ts = t && !Number.isNaN(t.getTime())
         ? t.toLocaleDateString('ar-EG') + ' ' +
           t.toLocaleTimeString('ar-EG', {hour:'2-digit', minute:'2-digit'})
         : '—';
@@ -1835,7 +1855,7 @@ async function loadDashboard() {
       </div>
 
       <div class="ao-sec">
-        <div class="ao-sec-title">📱 توزيع الأجهزة</div>
+        <div class="ao-sec-title">📱 توزيع أنظمة التشغيل <span style="color:var(--adm-muted);font-weight:400">(آخر ${escapeHtml(recentVisitsLimit)} زيارة)</span></div>
         ${osHtml}
       </div>
 
