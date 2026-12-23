@@ -7,23 +7,6 @@ service cloud.firestore {
         && request.auth.uid == 'jmarGOcrLfd0ryIk2fS3mgltqC73';
     }
 
-    function validVisit(data) {
-      return data.keys().hasAll(['timestamp', 'device', 'browser', 'os'])
-        && data.keys().hasOnly(['timestamp', 'device', 'browser', 'os'])
-        && data.timestamp == request.time
-        && data.device in ['mobile', 'desktop']
-        && data.browser is string
-        && data.browser.size() <= 40
-        && data.os is string
-        && data.os.size() <= 160;
-    }
-
-    function validSearch(data) {
-      return data.keys().hasAll(['timestamp'])
-        && data.keys().hasOnly(['timestamp'])
-        && data.timestamp == request.time;
-    }
-
     function validArea(data) {
       return data.keys().hasAll(['ar', 'price'])
         && data.keys().hasOnly(['ar', 'en', 'price', 'createdAt'])
@@ -43,15 +26,11 @@ service cloud.firestore {
     }
 
     match /amasushi_visits/{visitId} {
-      allow read: if false;
-      allow create: if validVisit(request.resource.data);
-      allow update, delete: if false;
+      allow read, create, update, delete: if false;
     }
 
     match /amasushi_searches/{searchId} {
-      allow read: if false;
-      allow create: if validSearch(request.resource.data);
-      allow update, delete: if false;
+      allow read, create, update, delete: if false;
     }
 
     match /amasushi_missing_searches/{searchId} {
