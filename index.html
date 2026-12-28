@@ -501,13 +501,15 @@ body.sb-dragging * {
 .push-banner-title { font-size: 11px; font-weight: 700; line-height: 1.5; }
 .push-banner-steps { display: none; margin-top: 3px; color: var(--adm-muted); font-size: 10px; line-height: 1.5; }
 #pushActivationBanner.denied .push-banner-steps,
-#pushActivationBanner.prompt-suppressed .push-banner-steps { display: block; }
+#pushActivationBanner.prompt-suppressed .push-banner-steps,
+#pushActivationBanner.in-app .push-banner-steps { display: block; }
 .push-banner-action {
   flex: 0 0 auto; padding: 7px 10px; border: none; border-radius: 8px;
   background: var(--primary); color: white; font-family: 'Cairo', sans-serif;
   font-size: 11px; font-weight: 700; cursor: pointer;
 }
-#pushActivationBanner.denied .push-banner-action { display: none; }
+#pushActivationBanner.denied .push-banner-action,
+#pushActivationBanner.in-app .push-banner-action { display: none; }
 
 
 /* ============================================================
@@ -1116,7 +1118,42 @@ let permissionRequestSeq = 0;
 let permissionPromptTimer = null;
 let pushUiListenersReady = false;
 const pushTrace = [];
+const PUSH_TRACE_KEY = 'amasushi-push-trace';
+let pushTraceRestored = false;
 const db = firebase.firestore();
+
+// بيئة التشغيل: الصفحة مفتوحة في كروم نفسه ولا جوه تطبيق (WebView / in-app browser)
+function getPushEnvironment() {
+  const ua = navigator.userAgent || '';
+  const android = /Android/i.test(ua);
+  const standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+    || navigator.standalone === true;
+  const inApp = /;\s*wv\)/i.test(ua)
+    || /Version\/\d+(\.\d+)?.*Chrome/i.test(ua)
+    || /FBAN|FBAV|FB_IAB|Instagram|Line\/|WhatsApp|Twitter/i.test(ua);
+  return {
+    ua,
+    android,
+    inApp,
+    standalone,
+    mode: (inApp ? 'in_app' : 'browser') + (android ? '/android' : '') + (standalone ? '/standalone' : '')
+  };
+}
+
+function pushTraceRestore() {
+  if (pushTraceRestored) return;
+  pushTraceRestored = true;
+  try {
+    const raw = sessionStorage.getItem(PUSH_TRACE_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (Array.isArray(saved)) saved.slice(-40).forEach(item => pushTrace.push(item));
+  } catch (e) {}
+}
+
+function pushTracePersist() {
+  try { sessionStorage.setItem(PUSH_TRACE_KEY, JSON.stringify(pushTrace)); } catch (e) {}
+}
 
 function loadFirebaseAuth() {
   if (auth) return Promise.resolve(auth);
@@ -2227,49 +2264,68 @@ function setPushStatus(state, reason) {
   } else if (state === 'permission_pending') {
     status.textContent = 'الإشعارات: جاري طلب الإذن…';
   } else if (state === 'prompt_suppressed') {
-    status.textContent = 'الإشعارات: لم يتم تأكيد الإذن بعد. اضغط التفعيل وانتبه لطلب الإذن الصغير، أو افتح إعدادات الموقع من الأيقونة بجوار شريط العنوان ثم الإشعارات.';
+    status.textContent = 'الإشعارات: كروم ما عرضش طلب الإذن (ده بيحصل لما الطلب يتقفل أكتر من مرة). دوس على أيقونة 🔒/🔔 جنب عنوان الموقع ← الإشعارات ← سماح، أو ⋮ ← الإعدادات ← إعدادات الموقع ← الإشعارات ← سماح، وبعدها اعمل تحديث.';
+  } else if (state === 'in_app_browser') {
+    status.textContent = 'الإشعارات: الصفحة مفتوحة جوه تطبيق (جوجل/واتساب/فيسبوك) والتطبيقات دي بتخفي طلب الإذن. افتح الرابط في كروم: من قائمة التطبيق ⋮ ← «فتح في Chrome»، وبعدها اضغط تفعيل الإشعارات.';
   } else if (state === 'pending') {
     status.textContent = 'الإشعارات: جاري التفعيل...';
   } else if (state === 'permission_denied') {
-    status.textContent = 'الإشعارات: مرفوضة من المتصفح، افتح إعدادات الموقع وفعّل Notifications ثم أعد المحاولة.';
+    status.textContent = 'الإشعارات: مرفوضة من كروم، وكروم مش هيسأل تاني لوحده. افتح ⋮ ← الإعدادات ← إعدادات الموقع ← الإشعارات ← amasushi-prices.vercel.app ← سماح، واتأكد إن إشعارات تطبيق كروم نفسه مفتوحة من إعدادات الأندرويد ← التطبيقات ← Chrome ← الإشعارات، وبعدها اعمل تحديث.';
   } else {
     status.textContent = `الإشعارات: غير مفعّلة ❌ (السبب: ${reason})`;
   }
 }
 
 function tracePush(step, value) {
+  pushTraceRestore();
+  const now = new Date();
   const entry = {
-    time: performance.now(),
+    time: now.toTimeString().slice(0, 8) + '.' + String(now.getMilliseconds()).padStart(3, '0'),
     step,
-    value: value === undefined ? '' : String(value)
+    value: value === undefined ? '' : String(value),
+    mode: getPushEnvironment().mode
   };
-  if (!pushTrace.length) {
+  if (!pushTrace.some(item => item.activation !== undefined)) {
     const chromeMatch = (navigator.userAgent || '').match(/(?:Chrome|CriOS)\/(\d+)/i);
-    entry.userActivation = !!navigator.userActivation?.isActive;
+    entry.activation = !!navigator.userActivation?.isActive;
     entry.visibility = document.visibilityState;
     entry.focus = document.hasFocus();
     entry.chromeMajor = chromeMatch ? chromeMatch[1] : 'n/a';
   }
   pushTrace.push(entry);
-  if (pushTrace.length > 30) pushTrace.shift();
+  if (pushTrace.length > 40) pushTrace.shift();
+  pushTracePersist();
 }
 
 function formatPushTrace() {
+  pushTraceRestore();
   if (!pushTrace.length) return 'pushTrace: لا توجد أحداث بعد';
   return pushTrace.map(item =>
-    `${item.time.toFixed(1)}ms ${item.step}${item.value ? `=${item.value}` : ''}`
-      + (item.userActivation !== undefined
-        ? ` [activation=${item.userActivation},visibility=${item.visibility},focus=${item.focus},chrome=${item.chromeMajor}]`
-        : '')
+    `${item.time} ${item.step}${item.value ? `=${item.value}` : ''}`
+      + (item.activation !== undefined
+        ? ` [activation=${item.activation},visibility=${item.visibility},focus=${item.focus},chrome=${item.chromeMajor},mode=${item.mode}]`
+        : (item.mode ? ` [mode=${item.mode}]` : ''))
   ).join('\n');
 }
 
 function getPromptSuppressedSteps() {
   const browser = getNotificationBrowserName();
+  const env = getPushEnvironment();
   if (browser === 'Chrome') {
-    return 'Chrome: اضغط تفعيل وانتبه لنافذة الإذن الصغيرة (قد تظهر أسفل الشاشة)، أو اضغط الأيقونة بجوار شريط العنوان ← الإشعارات ← سماح. وإن اختفت فراجع ⋮ ← الإعدادات ← إعدادات الموقع الإلكتروني ← الإشعارات.';
+    if (env.android) {
+      return 'كروم أندرويد بيخفي الطلب بعد ما يتقفل كام مرة. دوس على أيقونة 🔒/🔔 جنب عنوان الموقع ← الإشعارات ← سماح. ولو مفيش، ⋮ ← الإعدادات ← إعدادات الموقع ← الإشعارات ← amasushi-prices.vercel.app ← سماح. واتأكد كمان إن إشعارات كروم مفتوحة: إعدادات الأندرويد ← التطبيقات ← Chrome ← الإشعارات.';
+    }
+    return 'كروم مش بيعرض الطلب تاني لو اتقفل قبل كده. دوس على أيقونة 🔒/🔔 جنب العنوان ← الإشعارات ← سماح، أو ⋮ ← الإعدادات ← إعدادات المواقع ← الإشعارات ← سماح، وبعدها اعمل تحديث للصفحة.';
   }
   return `${browser === 'Opera' || browser === 'Samsung' ? browser : 'المتصفح'}: افتح إعدادات الموقع من قائمة المتصفح ← الإشعارات ← سماح، ثم حدّث الصفحة.`;
+}
+
+function getPermissionDeniedSteps() {
+  const env = getPushEnvironment();
+  if (env.android) {
+    return 'كروم مش هيسأل تاني بعد الرفض. افتح ⋮ ← الإعدادات ← إعدادات الموقع ← الإشعارات ← amasushi-prices.vercel.app ← سماح، واتأكد إن إشعارات تطبيق كروم نفسه مفتوحة من إعدادات الأندرويد ← التطبيقات ← Chrome ← الإشعارات، وبعدها اعمل تحديث.';
+  }
+  return 'افتح إعدادات الموقع من أيقونة 🔒 جنب العنوان ← الإشعارات ← سماح، وبعدها اعمل تحديث للصفحة.';
 }
 
 function refreshPushStatus() {
@@ -2280,7 +2336,7 @@ function refreshPushStatus() {
   if (permissionRequestInProgress) {
     setPushStatus('permission_pending');
   } else if (promptSuppressed && 'Notification' in window && Notification.permission === 'default') {
-    setPushStatus('prompt_suppressed');
+    setPushStatus(lastPushFailureReason === 'in_app_browser' ? 'in_app_browser' : 'prompt_suppressed');
   } else if (!('Notification' in window) || Notification.permission === 'default') {
     setPushStatus('disabled', !('Notification' in window) ? 'NotificationUnsupported' : 'permission_default');
   } else if (Notification.permission === 'denied') {
@@ -2311,23 +2367,32 @@ function refreshPushActivationBanner() {
   const banner = document.getElementById('pushActivationBanner');
   if (!banner) return;
   const permission = 'Notification' in window ? Notification.permission : 'n/a';
+  const env = getPushEnvironment();
   const shouldShow = isAdminSession() && !pushSetupInProgress && !isPushBannerDismissed()
     && (permission !== 'granted' || !pushRegistrationComplete);
   const denied = permission === 'denied';
   const suppressed = promptSuppressed && permission === 'default';
+  const inApp = env.inApp && permission === 'default';
   const title = document.getElementById('pushBannerTitle');
   const steps = document.getElementById('pushBannerSteps');
-  if (title) title.textContent = suppressed
-    ? '🔔 لم يتم تأكيد إذن الإشعارات بعد.'
-    : '🔔 الإشعارات مقفولة. اضغط لتفعيلها';
-  if (steps) steps.textContent = suppressed
-    ? getPromptSuppressedSteps()
-    : '🔒 افتح إعدادات الموقع ← الأذونات ← الإشعارات ← سماح، ثم أعد تحميل الصفحة.';
+  if (title) {
+    if (inApp) title.textContent = '🔔 الإشعارات مش هتشتغل من جوه التطبيق ده';
+    else if (suppressed) title.textContent = '🔔 كروم ما عرضش طلب الإذن';
+    else if (denied) title.textContent = '🔔 الإشعارات مرفوضة من كروم';
+    else title.textContent = '🔔 الإشعارات مقفولة. اضغط لتفعيلها';
+  }
+  if (steps) {
+    if (inApp) steps.textContent = 'افتح الرابط في كروم: من قائمة التطبيق (⋮) ← «فتح في Chrome»، وبعدها اضغط تفعيل الإشعارات.';
+    else if (suppressed) steps.textContent = getPromptSuppressedSteps();
+    else if (denied) steps.textContent = getPermissionDeniedSteps();
+    else steps.textContent = 'هيظهر طلب إذن من كروم، اضغط «سماح».';
+  }
   banner.classList.toggle('show', shouldShow);
   banner.classList.toggle('denied', denied);
   banner.classList.toggle('prompt-suppressed', suppressed);
+  banner.classList.toggle('in-app', inApp);
   const button = banner.querySelector('.push-banner-action');
-  if (button) button.disabled = !shouldShow || denied || permissionRequestInProgress;
+  if (button) button.disabled = !shouldShow || denied || inApp || permissionRequestInProgress;
 }
 
 function maybeCompletePushSetup(source) {
@@ -2417,6 +2482,7 @@ async function updatePushDiagnostics() {
     } catch (_) { serviceWorker = 'none'; }
   }
 
+  const env = getPushEnvironment();
   diagnostics.textContent = [
     `Notification.permission=${notificationPermission}`,
     `permissions.notifications=${queriedPermission}`,
@@ -2425,6 +2491,8 @@ async function updatePushDiagnostics() {
     `serviceWorker=${serviceWorker}`,
     `pushManager.permissionState=${pushPermission}`,
     `browser=${getNotificationBrowserName()}`,
+    `mode=${env.mode}`,
+    `ua=${env.ua.slice(0, 140)}`,
     formatPushTrace()
   ].join(' · ');
 }
@@ -2440,6 +2508,9 @@ async function reenablePush() {
     return;
   }
   tracePush('notification_api', 'Notification' in window ? 'present' : 'absent');
+  const env = getPushEnvironment();
+  tracePush('env', env.mode);
+  tracePush('tap_activation', navigator.userActivation ? String(!!navigator.userActivation.isActive) : 'n/a');
   if (!('Notification' in window)) {
     tracePush('permission_before', 'unavailable');
     tracePush('early_return', 'notification_unsupported');
@@ -2512,8 +2583,9 @@ async function reenablePush() {
       setPushStatus('permission_denied');
     } else {
       promptSuppressed = true;
-      lastPushFailureReason = 'permission_default';
-      setPushStatus('prompt_suppressed');
+      lastPushFailureReason = env.inApp ? 'in_app_browser' : 'permission_default';
+      tracePush('prompt_not_shown', env.inApp ? 'in_app_browser' : 'chrome_suppressed');
+      setPushStatus(env.inApp ? 'in_app_browser' : 'prompt_suppressed');
     }
   } catch (e) {
     const reason = e?.code || e?.name || 'PermissionResultHandlingFailed';
@@ -2612,6 +2684,7 @@ async function runSetup(epoch) {
     pushRegistrationComplete = true;
     lastPushFailureReason = null;
     promptSuppressed = false;
+    tracePush('push_enabled', 'token_len=' + token.length);
     setPushStatus('enabled');
     refreshPushUi();
   } catch (e) {
@@ -2957,6 +3030,7 @@ function initSidebarSwipe() {
 }
 
 initSidebarSwipe();
+tracePush('page_load', 'admin=' + (localStorage.getItem('isAdmin') === 'true'));
 // Init UI state on load
 loadCustomAreas();
 if (localStorage.getItem('isAdmin') === 'true') renderLoggedState();
