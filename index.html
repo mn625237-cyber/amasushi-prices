@@ -27,6 +27,9 @@
 <!-- Fuse.js -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/fuse.js/7.0.0/fuse.min.js"></script>
 
+<!-- Anime.js — حركات خفيفة وراقية (defer عشان مش يوقف الرسم) -->
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/animejs/3.2.2/anime.min.js"></script>
+
 <!-- Firebase SDK -->
 <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-app-check-compat.js"></script>
@@ -209,9 +212,17 @@ h1 {
   padding: 15px 20px;
   border-bottom: 1px solid var(--border);
   display: flex; justify-content: space-between; align-items: center;
-  animation: fadeIn 0.3s ease;
+  /* Anime.js يتولى الظهور عند التوفر — CSS fallback خفيف */
 }
 .result-item:last-child { border-bottom: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .result-item {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
 
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(8px); }
@@ -234,9 +245,14 @@ h1 {
   padding: 8px 12px; border-radius: 12px;
   font-size: 18px; font-weight: bold;
   min-width: 85px; text-align: center;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+  box-shadow: 0 2px 8px rgba(39, 174, 96, 0.25);
 }
 .price-label { font-size: 9px; display: block; font-weight: normal; margin-bottom: 2px; }
-.price-tag.high { background: var(--price-high); }
+.price-tag.high {
+  background: var(--price-high);
+  box-shadow: 0 2px 8px rgba(231, 76, 60, 0.25);
+}
 
 .map-btn {
   display: block; margin-top: 6px;
@@ -245,8 +261,13 @@ h1 {
   padding: 4px 10px; border-radius: 8px;
   text-decoration: none; text-align: center;
   -webkit-tap-highlight-color: transparent;
+  transition: transform 0.15s ease, opacity 0.15s ease, background 0.15s ease;
 }
-.map-btn:active { opacity: 0.8; }
+.map-btn:active { opacity: 0.85; transform: scale(0.96); }
+
+.result-item:active {
+  background: color-mix(in srgb, var(--primary) 6%, transparent);
+}
 
 .no-data { color: var(--text-3); margin-top: 150px; font-size: 16px; }
 
@@ -685,7 +706,7 @@ body.sb-dragging * {
 }
 #introOverlay.intro-hide {
   animation: introOverlayFadeOut .4s ease-in forwards;
-  animation-delay: 2.7s;
+  animation-delay: 0s;
   pointer-events: none;
 }
 @keyframes introOverlayFadeOut {
@@ -804,7 +825,7 @@ body.sb-dragging * {
             <span class="about-val">أداة داخلية لمندوبي التوصيل</span>
           </div>
           <div class="about-row">
-            <span class="about-key">��خر تحديث</span>
+            <span class="about-key">آخر تحديث</span>
             <span class="about-val">10 مايو 2026</span>
           </div>
         </div>
@@ -882,6 +903,129 @@ body.sb-dragging * {
 <script src="search-utils.js"></script>
 <script>
 const { normalizeArabic, isRowNumberQuery, matchesRowNumber, buildMapUrl } = window.AmaSushiSearch;
+
+// ──────────────────────────────────────────────────
+// Anime.js helpers - حركات آمنة وخفيفة
+// ──────────────────────────────────────────────────
+const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const EASE_OUT = 'easeOutCubic';
+const EASE_IN  = 'easeInQuad';
+
+// توقيتات الإنترو (مللي ثانية من حدث load)
+const INTRO_HOLD_MS     = 1200; // ثبات الشعار
+const INTRO_FADE_MS     = 400;  // فيد الخروج
+const INTRO_ENTRANCE_MS = 400;  // ظهور عناصر الصفحة
+const INTRO_MAX_MS      = 1900; // سقف: الإنترو ما يفضلش على الشاشة بعد كده أبدًا
+
+function canAnimate() {
+  return !prefersReducedMotion &&
+         typeof anime === 'function' &&
+         typeof anime.timeline === 'function' &&
+         typeof anime.stagger === 'function';
+}
+
+function showNow(els) {
+  els.forEach(el => {
+    el.style.opacity = '';
+    el.style.transform = '';
+  });
+}
+
+function safeAnimate(targets, params) {
+  if (!canAnimate() || !targets) return null;
+  try {
+    return anime(Object.assign({ easing: EASE_OUT }, params, { targets: targets }));
+  } catch (e) {
+    console.warn('Animation skipped:', e);
+    return null;
+  }
+}
+
+function animateResultsEntrance() {
+  const items = document.querySelectorAll('#resultsBox .result-item');
+  if (!items.length) return;
+
+  // سقف: أول 12 نتيجة فقط تتحرك، الباقي يظهر فورًا
+  const maxAnimated = 12;
+  const toAnimate = Array.from(items).slice(0, maxAnimated);
+  const rest = Array.from(items).slice(maxAnimated);
+
+  showNow(rest);
+
+  // لو مفيش حركة → اظهر النتائج فورًا (أمان)
+  if (!canAnimate()) {
+    showNow(toAnimate);
+    return;
+  }
+
+  toAnimate.forEach(el => {
+    el.style.opacity = '0';
+    el.style.transform = 'translateY(12px)';
+  });
+
+  const anim = safeAnimate(toAnimate, {
+    opacity: [0, 1],
+    translateY: [12, 0],
+    delay: anime.stagger(18, { start: 20 }),
+    duration: 360,
+    easing: EASE_OUT,
+    complete: function() {
+      showNow(toAnimate);
+    }
+  });
+
+  // لو الحركة فشلت لأي سبب → اظهر كل حاجة فورًا
+  if (!anim) showNow(toAnimate);
+}
+
+// إنترو واحد: ثبات → فيد الخروج → دخول العناصر (timeline واحدة)
+function runIntro() {
+  const intro = document.getElementById('introOverlay');
+  const els = Array.from(document.querySelectorAll('.app-container > .app-logo, .app-container > h1, .app-container > .sub-title, .app-container > .last-update, .app-container > .search-wrap'));
+
+  const removeIntro = () => { if (intro && intro.parentNode) intro.remove(); };
+
+  // شبكات أمان: الإنترو ما يفضلش بعد INTRO_MAX_MS، والعناصر تظهر مهما حصل في الحركة
+  setTimeout(removeIntro, INTRO_MAX_MS);
+  setTimeout(() => showNow(els), INTRO_MAX_MS + 800);
+
+  // تقليل الحركة أو غياب anime → إظهار المحتوى فورًا بدون حركة
+  if (!canAnimate()) {
+    showNow(els);
+    removeIntro();
+    return;
+  }
+
+  els.forEach(el => {
+    el.style.opacity = '0';
+    el.style.transform = 'translateY(10px)';
+  });
+
+  const tl = anime.timeline({ easing: EASE_OUT });
+  tl.add({
+      targets: intro,
+      opacity: [1, 1],
+      duration: INTRO_HOLD_MS
+    })
+    .add({
+      targets: intro,
+      opacity: [1, 0],
+      duration: INTRO_FADE_MS,
+      easing: EASE_IN,
+      complete: removeIntro          // الإزالة بعد ما الفيد يخلص
+    })
+    .add({
+      targets: els,
+      opacity: [0, 1],
+      translateY: [10, 0],
+      delay: anime.stagger(50),
+      duration: INTRO_ENTRANCE_MS
+    }, '-=150');                     // يبدأ قبل نهاية الفيد بـ150ms
+
+  // ضمان أخير: مهما حصل في الحركة، العناصر تظهر
+  tl.finished.then(() => showNow(els)).catch(() => showNow(els));
+}
+
 // ──────────────────────────────────────────────────
 // Firebase Init
 // ──────────────────────────────────────────────────
@@ -1475,6 +1619,8 @@ function runSearch() {
         </div>
       </div>`;
     }).join('');
+    // ظهور متدرج أنيق لنتائج البحث
+    requestAnimationFrame(() => animateResultsEntrance());
   } else {
     box.innerHTML = '<div class="no-data">لا توجد منطقة مطابقة، جرب كلمة مختلفة 🔎</div>';
   }
@@ -1825,7 +1971,7 @@ async function loadDashboard() {
         <div class="ao-card">
           <div class="ao-card-icon">📱</div>
           <div class="ao-card-num">${mobPct}</div>
-          <div class="ao-card-lbl">من ��لهاتف</div>
+          <div class="ao-card-lbl">من الهاتف</div>
         </div>
         <div class="ao-card">
           <div class="ao-card-icon">🔎</div>
@@ -2740,14 +2886,8 @@ initSidebarSwipe();
 loadCustomAreas();
 if (localStorage.getItem('isAdmin') === 'true') renderLoggedState();
 
-// Auto-hide intro overlay
-window.addEventListener('load', () => {
-  const intro = document.getElementById('introOverlay');
-  setTimeout(() => {
-    intro.classList.add('intro-hide');
-    setTimeout(() => intro.remove(), 3500);
-  }, 1500);
-});
+// Auto-hide intro overlay ثم دخول ناعم للعناصر الرئيسية - timeline واحدة
+window.addEventListener('load', runIntro);
 
 // Initial startup logs
 logVisit();
