@@ -174,8 +174,9 @@ h1 {
   font-family: inherit;
   background: var(--surface);
   color: var(--text-1);
-  transition: background 0.25s, color 0.25s, border-color 0.2s;
+  transition: background 0.25s, color 0.25s, border-color 0.2s, box-shadow 0.2s;
 }
+.search-box:focus { box-shadow: 0 7px 22px var(--primary-glow); }
 .search-box::placeholder { color: var(--text-2); }
 
 .mic-btn {
@@ -213,6 +214,13 @@ h1 {
   border-bottom: 1px solid var(--border);
   display: flex; justify-content: space-between; align-items: center;
   /* Anime.js يتولى الظهور عند التوفر — CSS fallback خفيف */
+}
+/* استجابة اللمس/الهوفر تتفعّل بعد ما دخول النتيجة يخلص،
+   عشان الـtransition ما يتخانقش مع تحريك anime.js */
+.result-item.motion-ready { transition: background-color 0.18s ease, transform 0.18s ease; }
+.result-item.motion-ready:active { transform: scale(0.995); }
+@media (hover: hover) and (pointer: fine) {
+  .result-item.motion-ready:hover { background: color-mix(in srgb, var(--primary) 5%, transparent); }
 }
 .result-item:last-child { border-bottom: none; }
 
@@ -468,16 +476,28 @@ body.sb-dragging * {
   align-self: center; padding: 2px 6px; border: 0; background: transparent;
   color: var(--adm-muted); font-family: 'Cairo', sans-serif; font-size: 9px; cursor: pointer;
 }
+/* بانر الإشعارات — جوّه التدفق تحت الهيدر، فمستحيل يغطي اللوجو أو العنوان */
 #pushActivationBanner {
-  position: fixed; top: 72px; left: 50%; transform: translateX(-50%);
-  width: min(92vw, 500px); z-index: 80; display: none;
-  align-items: center; justify-content: space-between; gap: 12px;
+  position: relative; width: 100%; max-width: 500px;
+  margin: 16px 0 0; z-index: 1; display: none;
+  align-items: center; justify-content: space-between; gap: 10px;
   padding: 10px 12px; border: 1px solid var(--primary);
   border-radius: 12px; background: var(--adm-surface);
   color: var(--adm-text); box-shadow: 0 6px 22px rgba(0,0,0,0.18);
   text-align: right;
 }
 #pushActivationBanner.show { display: flex; }
+.push-banner-text { flex: 1 1 auto; min-width: 0; }
+.push-banner-close {
+  flex: 0 0 auto; width: 32px; height: 32px; padding: 0;
+  display: flex; align-items: center; justify-content: center;
+  border: none; border-radius: 50%; background: transparent;
+  color: var(--adm-muted); font-family: 'Cairo', sans-serif;
+  font-size: 14px; line-height: 1; cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+.push-banner-close:hover { background: rgba(148,163,184,0.18); color: var(--adm-text); }
+.push-banner-close:active { background: rgba(148,163,184,0.32); }
 .push-banner-title { font-size: 11px; font-weight: 700; line-height: 1.5; }
 .push-banner-steps { display: none; margin-top: 3px; color: var(--adm-muted); font-size: 10px; line-height: 1.5; }
 #pushActivationBanner.denied .push-banner-steps,
@@ -738,14 +758,6 @@ body.sb-dragging * {
   </div>
 </div>
 
-<div id="pushActivationBanner" role="alert" aria-live="polite">
-  <div>
-    <div class="push-banner-title" id="pushBannerTitle">🔔 الإشعارات مقفولة. اضغط لتفعيلها</div>
-    <div class="push-banner-steps" id="pushBannerSteps">🔒 افتح إعدادات الموقع ← الأذونات ← الإشعارات ← سماح، ثم أعد تحميل الصفحة.</div>
-  </div>
-  <button class="push-banner-action" type="button" onclick="reenablePush()">تفعيل الإشعارات</button>
-</div>
-
 <!-- ============================================================
      MAIN APP — لا يتغير شيء هنا
      ============================================================ -->
@@ -761,6 +773,16 @@ body.sb-dragging * {
       oninput="runSearch()">
     <button id="micBtn" class="mic-btn" onclick="startVoiceSearch()">🎤</button>
     <button id="clearBtn" class="clear-btn" onclick="clearSearch()" style="display:none" aria-label="مسح البحث">✕</button>
+  </div>
+
+  <!-- بانر الإشعارات: تحت الهيدر وشماله مساحة، مش فوق اللوجو -->
+  <div id="pushActivationBanner" role="alert" aria-live="polite">
+    <div class="push-banner-text">
+      <div class="push-banner-title" id="pushBannerTitle">🔔 الإشعارات مقفولة. اضغط لتفعيلها</div>
+      <div class="push-banner-steps" id="pushBannerSteps">🔒 افتح إعدادات الموقع ← الأذونات ← الإشعارات ← سماح، ثم أعد تحميل الصفحة.</div>
+    </div>
+    <button class="push-banner-action" type="button" onclick="reenablePush()">تفعيل الإشعارات</button>
+    <button class="push-banner-close" type="button" onclick="dismissPushBanner()" aria-label="إغلاق تنبيه الإشعارات">✕</button>
   </div>
 
   <div class="results-container" id="resultsBox">
@@ -908,14 +930,24 @@ const { normalizeArabic, isRowNumberQuery, matchesRowNumber, buildMapUrl } = win
 // Anime.js helpers - حركات آمنة وخفيفة
 // ──────────────────────────────────────────────────
 const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-const EASE_OUT = 'easeOutCubic';
-const EASE_IN  = 'easeInQuad';
+const EASE_ENTER = 'easeOutQuart'; // دخول يقرأ: سريع في الأول وبيهدّى في الآخر
+const EASE_OUT   = 'easeOutCubic';
+const EASE_IN    = 'easeInQuad';
 
-// توقيتات الإنترو (مللي ثانية من حدث load)
+// قوة الحركة — أرقام مقصودة عشان الحركة تبان مش تتخفي
+const RISE_PX        = 24;  // مسافة الصعود
+const ENTRANCE_MS    = 500; // مدة حركة العنصر الواحد
+const ENTRANCE_STAG  = 70;  // التأخير بين العناصر
+const RESULTS_STAG   = 70;  // التأخير بين النتائج
+const RESULTS_MS     = 500; // مدة حركة النتيجة الواحدة
+const RESULTS_MAX    = 12;  // سقف: أول 12 نتيجة بس اللي تتحرك
+
+// توقيتات الإنترو (مللي ثانية من حدث load) — الإنترو الكلي ثابت 1.6s
 const INTRO_HOLD_MS     = 1200; // ثبات الشعار
 const INTRO_FADE_MS     = 400;  // فيد الخروج
-const INTRO_ENTRANCE_MS = 400;  // ظهور عناصر الصفحة
+const INTRO_ENTRANCE_MS = ENTRANCE_MS; // ظهور عناصر الصفحة
 const INTRO_MAX_MS      = 1900; // سقف: الإنترو ما يفضلش على الشاشة بعد كده أبدًا
+const INTRO_OVERLAP_MS  = 300;  // بداية دخول العناصر قبل نهاية الفيد
 
 function canAnimate() {
   return !prefersReducedMotion &&
@@ -941,41 +973,50 @@ function safeAnimate(targets, params) {
   }
 }
 
+function markMotionReady(items) {
+  items.forEach(el => el.classList.add('motion-ready'));
+}
+
 function animateResultsEntrance() {
-  const items = document.querySelectorAll('#resultsBox .result-item');
+  const items = Array.from(document.querySelectorAll('#resultsBox .result-item'));
   if (!items.length) return;
 
   // سقف: أول 12 نتيجة فقط تتحرك، الباقي يظهر فورًا
-  const maxAnimated = 12;
-  const toAnimate = Array.from(items).slice(0, maxAnimated);
-  const rest = Array.from(items).slice(maxAnimated);
+  const toAnimate = items.slice(0, RESULTS_MAX);
+  const rest = items.slice(RESULTS_MAX);
 
   showNow(rest);
+  markMotionReady(rest);
 
   // لو مفيش حركة → اظهر النتائج فورًا (أمان)
   if (!canAnimate()) {
     showNow(toAnimate);
+    markMotionReady(toAnimate);
     return;
   }
 
   toAnimate.forEach(el => {
     el.style.opacity = '0';
-    el.style.transform = 'translateY(12px)';
+    el.style.transform = `translateY(${RISE_PX}px)`;
   });
 
   const anim = safeAnimate(toAnimate, {
     opacity: [0, 1],
-    translateY: [12, 0],
-    delay: anime.stagger(18, { start: 20 }),
-    duration: 360,
-    easing: EASE_OUT,
+    translateY: [RISE_PX, 0],
+    delay: anime.stagger(RESULTS_STAG, { start: 20 }),
+    duration: RESULTS_MS,
+    easing: EASE_ENTER,
     complete: function() {
       showNow(toAnimate);
+      markMotionReady(toAnimate);
     }
   });
 
   // لو الحركة فشلت لأي سبب → اظهر كل حاجة فورًا
-  if (!anim) showNow(toAnimate);
+  if (!anim) {
+    showNow(toAnimate);
+    markMotionReady(toAnimate);
+  }
 }
 
 // إنترو واحد: ثبات → فيد الخروج → دخول العناصر (timeline واحدة)
@@ -998,10 +1039,10 @@ function runIntro() {
 
   els.forEach(el => {
     el.style.opacity = '0';
-    el.style.transform = 'translateY(10px)';
+    el.style.transform = `translateY(${RISE_PX}px)`;
   });
 
-  const tl = anime.timeline({ easing: EASE_OUT });
+  const tl = anime.timeline({ easing: EASE_ENTER });
   tl.add({
       targets: intro,
       opacity: [1, 1],
@@ -1017,10 +1058,11 @@ function runIntro() {
     .add({
       targets: els,
       opacity: [0, 1],
-      translateY: [10, 0],
-      delay: anime.stagger(50),
-      duration: INTRO_ENTRANCE_MS
-    }, '-=150');                     // يبدأ قبل نهاية الفيد بـ150ms
+      translateY: [RISE_PX, 0],
+      delay: anime.stagger(ENTRANCE_STAG),
+      duration: INTRO_ENTRANCE_MS,
+      easing: EASE_ENTER
+    }, `-=${INTRO_OVERLAP_MS}`);  // يبدأ قبل نهاية الفيد — الإنترو الكلي ما يزيدش
 
   // ضمان أخير: مهما حصل في الحركة، العناصر تظهر
   tl.finished.then(() => showNow(els)).catch(() => showNow(els));
@@ -2232,11 +2274,24 @@ function refreshPushStatus() {
   }
 }
 
+const PUSH_BANNER_DISMISS_KEY = 'amasushi-push-banner-dismissed';
+
+function isPushBannerDismissed() {
+  try { return sessionStorage.getItem(PUSH_BANNER_DISMISS_KEY) === '1'; } catch (e) { return false; }
+}
+
+// إغلاق البانر — الجلسة كلها، وبيرجع تاني في فتحة جديدة
+function dismissPushBanner() {
+  try { sessionStorage.setItem(PUSH_BANNER_DISMISS_KEY, '1'); } catch (e) {}
+  const banner = document.getElementById('pushActivationBanner');
+  if (banner) banner.classList.remove('show');
+}
+
 function refreshPushActivationBanner() {
   const banner = document.getElementById('pushActivationBanner');
   if (!banner) return;
   const permission = 'Notification' in window ? Notification.permission : 'n/a';
-  const shouldShow = isAdminSession() && !pushSetupInProgress
+  const shouldShow = isAdminSession() && !pushSetupInProgress && !isPushBannerDismissed()
     && (permission !== 'granted' || !pushRegistrationComplete);
   const denied = permission === 'denied';
   const suppressed = promptSuppressed && permission === 'default';
