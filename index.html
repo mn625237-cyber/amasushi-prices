@@ -1349,8 +1349,8 @@ function createAnalyticsEventId() {
 }
 
 function postAppCheckRequest(path, body) {
-  if (!appCheck || typeof appCheck.getLimitedUseToken !== 'function') return Promise.resolve(null);
-  return appCheck.getLimitedUseToken().then(tokenResponse => {
+  if (!appCheck || typeof appCheck.getToken !== 'function') return Promise.resolve(null);
+  return appCheck.getToken(false).then(tokenResponse => {
     if (!tokenResponse || !tokenResponse.token) return null;
     return fetch(path, {
       method: 'POST',

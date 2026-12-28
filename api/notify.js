@@ -66,8 +66,8 @@ module.exports = async (req, res) => {
     return res.status(401).json({ error: 'verification_failed' });
   }
   try {
-    const decodedToken = await appCheck.verifyToken(appCheckToken, { consume: true });
-    if (decodedToken.appId !== APP_ID || decodedToken.alreadyConsumed) {
+    const decodedToken = await appCheck.verifyToken(appCheckToken);
+    if (decodedToken.appId !== APP_ID) {
       console.info('[notify]', 'app_check_rejected');
       return res.status(401).json({ error: 'verification_failed' });
     }

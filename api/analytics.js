@@ -13,7 +13,7 @@ const app = getApps().length ? getApps()[0] : initializeApp({
 const appCheck = getAppCheck(app);
 const db = getFirestore(app);
 const APP_ID = '1:972743740267:web:24eb04cf828b545a41da2e';
-const ALLOWED_ORIGIN = 'https://amasushi-prices.vercel.app';
+const PRODUCTION_ORIGIN = 'https://amasushi-prices.vercel.app';
 const MAX_TIMESTAMP_AGE_MS = 30 * 1000;
 const EVENT_ID_PATTERN = /^[A-Za-z0-9_-]{16,80}$/;
 const LIMITS = {
@@ -58,16 +58,26 @@ function validateBody(body) {
   };
 }
 
+function allowedOrigin(origin) {
+  if (!origin) return false;
+  if (origin === PRODUCTION_ORIGIN) return true;
+  return Boolean(process.env.VERCEL_URL && origin === `https://${process.env.VERCEL_URL}`);
+}
+
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('Vary', 'Origin');
-  res.setHeader('Access-Control-Allow-Origin', ALLOWED_ORIGIN);
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Firebase-AppCheck, X-Timestamp');
 
+  const origin = req.headers.origin || '';
+  if (allowedOrigin(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+  }
+
   if (req.method === 'OPTIONS') return res.status(204).end();
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
-  if (req.headers.origin !== ALLOWED_ORIGIN) return res.status(403).json({ error: 'Forbidden origin' });
+  if (!allowedOrigin(origin)) return res.status(403).json({ error: 'Forbidden origin' });
 
   const contentType = req.headers['content-type'] || '';
   if (typeof contentType !== 'string' || !/^application\/json(?:\s*;|$)/i.test(contentType)) {
@@ -83,8 +93,8 @@ module.exports = async (req, res) => {
     return res.status(401).json({ error: 'verification_failed' });
   }
   try {
-    const decoded = await appCheck.verifyToken(token, { consume: true });
-    if (decoded.appId !== APP_ID || decoded.alreadyConsumed) {
+    const decoded = await appCheck.verifyToken(token);
+    if (decoded.appId !== APP_ID) {
       return res.status(401).json({ error: 'verification_failed' });
     }
   } catch (error) {

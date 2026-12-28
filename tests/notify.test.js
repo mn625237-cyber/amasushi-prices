@@ -164,13 +164,13 @@ function reset() {
 
 test.beforeEach(reset);
 
-test('consumes a valid App Check token and sends a notification', async () => {
+test('verifies a valid App Check token and sends a notification', async () => {
   const response = await invoke(makeRequest());
 
   assert.equal(response.statusCode, 200);
   assert.deepEqual(response.body, { success: true });
   assert.deepEqual(state.verifyCalls, ['verified-app-check-token']);
-  assert.deepEqual(state.verifyOptions, [{ consume: true }]);
+  assert.deepEqual(state.verifyOptions, [undefined]);
   assert.equal(state.sentMessages.length, 1);
   assert.deepEqual(state.sentMessages[0].tokens, ['test-fcm-token']);
   assert.match(state.sentMessages[0].data.body, /Android · Chrome · phone/);
@@ -258,13 +258,13 @@ test('limits notification volume per client IP', async () => {
   assert.equal(state.sentMessages.length, 2);
 });
 
-test('rejects a replayed limited-use App Check token', async () => {
+test('does not consume tokens, so a repeated token is not rejected as replayed', async () => {
   state.alreadyConsumed = true;
   const response = await invoke(makeRequest());
 
-  assert.equal(response.statusCode, 401);
-  assert.deepEqual(response.body, { error: 'verification_failed' });
-  assert.equal(state.sentMessages.length, 0);
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(state.verifyOptions, [undefined]);
+  assert.equal(state.sentMessages.length, 1);
 });
 
 test('rejects a request without an App Check token', async () => {

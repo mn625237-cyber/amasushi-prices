@@ -136,7 +136,7 @@ test('stores only server timestamp and validated visit metadata', async () => {
 
   assert.equal(response.statusCode, 200);
   assert.deepEqual(response.body, { success: true });
-  assert.deepEqual(state.verifyOptions, [{ consume: true }]);
+  assert.deepEqual(state.verifyOptions, [undefined]);
   assert.deepEqual(state.documents.get(`amasushi_visits/${eventId()}`), {
     timestamp: { operation: 'serverTimestamp' },
     device: 'mobile',
@@ -193,13 +193,12 @@ test('rate limits visit writes per IP and returns Retry-After', async () => {
   assert.equal([...state.documents.keys()].filter(path => path.startsWith('amasushi_visits/')).length, 15);
 });
 
-test('rejects consumed App Check tokens', async () => {
+test('verifies App Check tokens without consuming them (no replay protection)', async () => {
   state.alreadyConsumed = true;
   const response = await invoke(makeRequest(visitBody()));
 
-  assert.equal(response.statusCode, 401);
-  assert.deepEqual(response.body, { error: 'verification_failed' });
-  assert.equal(state.transactionCount, 0);
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(state.verifyOptions, [undefined]);
 });
 
 test('rejects malformed tokens, wrong app ids, origins, methods, and missing Vercel IP context', async t => {
@@ -222,6 +221,21 @@ test('rejects malformed tokens, wrong app ids, origins, methods, and missing Ver
     request.headers.origin = 'https://preview.example.vercel.app';
     const response = await invoke(request);
     assert.equal(response.statusCode, 403);
+  });
+
+  await t.test('preview deployment origin from VERCEL_URL', async () => {
+    const previous = process.env.VERCEL_URL;
+    process.env.VERCEL_URL = 'amasushi-prices-abc123-mn625237-cybers-projects.vercel.app';
+    try {
+      const request = makeRequest(visitBody(eventId(9)));
+      request.headers.origin = `https://${process.env.VERCEL_URL}`;
+      const response = await invoke(request);
+      assert.equal(response.statusCode, 200);
+      assert.equal(response.headers['Access-Control-Allow-Origin'], request.headers.origin);
+    } finally {
+      if (previous === undefined) delete process.env.VERCEL_URL;
+      else process.env.VERCEL_URL = previous;
+    }
   });
 
   await t.test('unsupported method', async () => {
