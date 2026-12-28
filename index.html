@@ -1130,15 +1130,21 @@ function getPushEnvironment() {
   const android = /Android/i.test(ua);
   const standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
     || navigator.standalone === true;
-  const inApp = /;\s*wv\)/i.test(ua)
+  // التطبيقات اللي بتفتح اللينك في تاب جوّاها بتسيب referrer بالشكل ده
+  const referrer = document.referrer || '';
+  const fromApp = /^android-app:\/\//i.test(referrer);
+  const inApp = fromApp
+    || /;\s*wv\)/i.test(ua)
     || /Version\/\d+(\.\d+)?.*Chrome/i.test(ua)
     || /FBAN|FBAV|FB_IAB|Instagram|Line\/|WhatsApp|Twitter/i.test(ua);
   return {
     ua,
     android,
     inApp,
+    fromApp,
+    referrer,
     standalone,
-    mode: (inApp ? 'in_app' : 'browser') + (android ? '/android' : '') + (standalone ? '/standalone' : '')
+    mode: (inApp ? 'in_app' : 'browser') + (fromApp ? '/from_app' : '') + (android ? '/android' : '') + (standalone ? '/standalone' : '')
   };
 }
 
@@ -2305,7 +2311,7 @@ function setPushStatus(state, reason) {
   } else if (state === 'pending') {
     status.textContent = 'الإشعارات: جاري التفعيل...';
   } else if (state === 'auto_denied') {
-    status.textContent = 'الإشعارات: كروم رفض الطلب في لحظة من غير ما يعرض أي نافذة، والإذن لسه «default» — يعني إشعارات تطبيق كروم نفسه مقفولة من إعدادات الأندرويد. افتح إعدادات الأندرويد ← التطبيقات ← Chrome ← الإشعارات ← شغّلها، وبعدين ارجع واعمل تحديث. واتأكد إن الصفحة مفتوحة في كروم نفسه (اكتب العنوان في شريط العنوان، مش من جوه تطبيق تاني).';
+    status.textContent = 'الإشعارات: كروم رفض طلب الإذن فورًا من غير ما يعرض أي نافذة، والإذن لسه «default». السبب مش مؤكد لسه. الأرجح واحد من دول: (١) الصفحة مفتوحة في تاب جوّا تطبيق تاني زي الشات — افتح اللينك من كروم نفسه واكتب العنوان في شريط العنوان؛ (٢) إشعارات تطبيق كروم مقفولة من إعدادات الأندرويد؛ (٣) إعدادات الموقع نفسها. جرّب (١) الأول.';
   } else if (state === 'permission_denied') {
     status.textContent = 'الإشعارات: مرفوضة من كروم، وكروم مش هيسأل تاني لوحده. افتح ⋮ ← الإعدادات ← إعدادات الموقع ← الإشعارات ← amasushi-prices.vercel.app ← سماح، واتأكد إن إشعارات تطبيق كروم نفسه مفتوحة من إعدادات الأندرويد ← التطبيقات ← Chrome ← الإشعارات، وبعدها اعمل تحديث.';
   } else {
@@ -2414,20 +2420,19 @@ function refreshPushActivationBanner() {
     && (permission !== 'granted' || !pushRegistrationComplete);
   const denied = permission === 'denied';
   const autoDenied = permission === 'default' && lastPushFailureReason === 'android_notifications_blocked';
-  const suppressed = promptSuppressed && permission === 'default';
-  const inApp = env.inApp && permission === 'default';
+  const suppressed = promptSuppressed && permission === 'default';  const inApp = env.inApp && permission === 'default';
   const title = document.getElementById('pushBannerTitle');
   const steps = document.getElementById('pushBannerSteps');
   if (title) {
     if (inApp) title.textContent = '🔔 الإشعارات مش هتشتغل من جوه التطبيق ده';
-    else if (autoDenied) title.textContent = '🔔 إشعارات كروم مقفولة من إعدادات الأندرويد';
+    else if (autoDenied) title.textContent = '🔔 كروم رفض عرض طلب الإذن';
     else if (suppressed) title.textContent = '🔔 كروم ما عرضش طلب الإذن';
     else if (denied) title.textContent = '🔔 الإشعارات مرفوضة من كروم';
     else title.textContent = '🔔 الإشعارات مقفولة. اضغط لتفعيلها';
   }
   if (steps) {
     if (inApp) steps.textContent = 'افتح الرابط في كروم: من قائمة التطبيق (⋮) ← «فتح في Chrome»، وبعدها اضغط تفعيل الإشعارات.';
-    else if (autoDenied) steps.textContent = 'إعدادات الأندرويد ← التطبيقات ← Chrome ← الإشعارات ← شغّلها. وبعدين ارجع للصفحة واعمل تحديث واضغط تفعيل تاني.';
+    else if (autoDenied) steps.textContent = 'السبب مش مؤكد. جرّب تفتح اللينك من كروم نفسه (اكتب العنوان في شريط العنوان، مش من تاب جوّا تطبيق)، ولو فضل يرفض فورًا راجع إعدادات الأندرويد ← التطبيقات ← Chrome ← الإشعارات، وإعدادات الموقع ← الإشعارات.';
     else if (suppressed) steps.textContent = getPromptSuppressedSteps();
     else if (denied) steps.textContent = getPermissionDeniedSteps();
     else steps.textContent = 'هيظهر طلب إذن من كروم، اضغط «سماح».';
@@ -2538,6 +2543,7 @@ async function updatePushDiagnostics() {
     `pushManager.permissionState=${pushPermission}`,
     `browser=${getNotificationBrowserName()}`,
     `mode=${env.mode}`,
+    `referrer=${env.referrer || 'none'}`,
     `ua=${env.ua.slice(0, 140)}`,
     formatPushTrace()
   ].join(' · ');
