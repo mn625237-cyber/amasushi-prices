@@ -27,8 +27,8 @@
 <!-- Fuse.js -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/fuse.js/7.0.0/fuse.min.js"></script>
 
-<!-- Anime.js — حركات خفيفة وراقية (متوافق ومستقر) -->
-<script src="https://cdnjs.cloudflare.com/ajax/libs/animejs/3.2.2/anime.min.js"></script>
+<!-- Anime.js — حركات خفيفة وراقية (defer عشان مش يوقف الرسم) -->
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/animejs/3.2.2/anime.min.js"></script>
 
 <!-- Firebase SDK -->
 <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-app-compat.js"></script>
@@ -825,7 +825,7 @@ body.sb-dragging * {
             <span class="about-val">أداة داخلية لمندوبي التوصيل</span>
           </div>
           <div class="about-row">
-            <span class="about-key">��خر تحديث</span>
+            <span class="about-key">آخر تحديث</span>
             <span class="about-val">10 مايو 2026</span>
           </div>
         </div>
@@ -924,42 +924,78 @@ function safeAnimate(targets, params) {
 }
 
 function animateResultsEntrance() {
-  if (!canAnimate()) return;
   const items = document.querySelectorAll('#resultsBox .result-item');
   if (!items.length) return;
-  // reset initial state
-  items.forEach(el => {
-    el.style.opacity = '0';
-    el.style.transform = 'translateY(14px)';
+
+  // لو مفيش حركة → اظهر النتائج فوراً (أمان)
+  if (!canAnimate()) {
+    items.forEach(el => {
+      el.style.opacity = '';
+      el.style.transform = '';
+    });
+    return;
+  }
+
+  // سقف: أول 12 نتيجة فقط تتحرك، الباقي يظهر فوري
+  const maxAnimated = 12;
+  const toAnimate = Array.from(items).slice(0, maxAnimated);
+  const rest = Array.from(items).slice(maxAnimated);
+
+  rest.forEach(el => {
+    el.style.opacity = '';
+    el.style.transform = '';
   });
-  safeAnimate(items, {
+
+  toAnimate.forEach(el => {
+    el.style.opacity = '0';
+    el.style.transform = 'translateY(12px)';
+  });
+
+  const anim = safeAnimate(toAnimate, {
     opacity: [0, 1],
-    translateY: [14, 0],
-    delay: anime.stagger(45, { start: 30 }),
-    duration: 420,
+    translateY: [12, 0],
+    delay: anime.stagger(18, { start: 20 }),
+    duration: 360,
     easing: 'easeOutCubic',
     complete: function() {
-      items.forEach(el => {
+      toAnimate.forEach(el => {
         el.style.opacity = '';
         el.style.transform = '';
       });
     }
   });
+
+  // لو الحركة فشلت لأي سبب → اظهر كل حاجة فوراً
+  if (!anim) {
+    toAnimate.forEach(el => {
+      el.style.opacity = '';
+      el.style.transform = '';
+    });
+  }
 }
 
 function animateAppEntrance() {
-  if (!canAnimate()) return;
   const els = document.querySelectorAll('.app-container > .app-logo, .app-container > h1, .app-container > .sub-title, .app-container > .last-update, .app-container > .search-wrap');
   if (!els.length) return;
+
+  if (!canAnimate()) {
+    els.forEach(el => {
+      el.style.opacity = '';
+      el.style.transform = '';
+    });
+    return;
+  }
+
   els.forEach(el => {
     el.style.opacity = '0';
-    el.style.transform = 'translateY(12px)';
+    el.style.transform = 'translateY(10px)';
   });
-  safeAnimate(els, {
+
+  const anim = safeAnimate(els, {
     opacity: [0, 1],
-    translateY: [12, 0],
-    delay: anime.stagger(70, { start: 80 }),
-    duration: 520,
+    translateY: [10, 0],
+    delay: anime.stagger(50, { start: 40 }),
+    duration: 400,
     easing: 'easeOutCubic',
     complete: function() {
       els.forEach(el => {
@@ -968,6 +1004,13 @@ function animateAppEntrance() {
       });
     }
   });
+
+  if (!anim) {
+    els.forEach(el => {
+      el.style.opacity = '';
+      el.style.transform = '';
+    });
+  }
 }
 
 // ──────────────────────────────────────────────────
@@ -1915,7 +1958,7 @@ async function loadDashboard() {
         <div class="ao-card">
           <div class="ao-card-icon">📱</div>
           <div class="ao-card-num">${mobPct}</div>
-          <div class="ao-card-lbl">من ��لهاتف</div>
+          <div class="ao-card-lbl">من الهاتف</div>
         </div>
         <div class="ao-card">
           <div class="ao-card-icon">🔎</div>
@@ -2835,12 +2878,14 @@ window.addEventListener('load', () => {
   const intro = document.getElementById('introOverlay');
   setTimeout(() => {
     intro.classList.add('intro-hide');
-    // بعد اختفاء الـ intro نبدأ ظهور المحتوى بهدوء
+    // نبدأ حركة المحتوى مع بداية الفيد (مش بعد 900ms زيادة)
+    setTimeout(() => {
+      animateAppEntrance();
+    }, 200);
     setTimeout(() => {
       if (intro && intro.parentNode) intro.remove();
-      animateAppEntrance();
-    }, 900);
-  }, 1500);
+    }, 700);
+  }, 1200);
 });
 
 // Initial startup logs
