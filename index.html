@@ -1113,6 +1113,7 @@ let autoAttempted = false;
 let loggingOut = false;
 let lastPushFailureReason = null;
 let promptSuppressed = false;
+let pushRetryScheduled = false;
 let permissionRequestInProgress = false;
 let permissionRequestSeq = 0;
 let permissionPromptTimer = null;
@@ -1153,6 +1154,30 @@ function pushTraceRestore() {
 
 function pushTracePersist() {
   try { sessionStorage.setItem(PUSH_TRACE_KEY, JSON.stringify(pushTrace)); } catch (e) {}
+}
+
+// حالة الطلب المش ظاهر بتتفضل معاه بعد إعادة تحميل الصفحة،
+// عشان ما نرجّعهوش لنفس الحلقة: "اضغط تفعيل" ومفيش طلب
+const PUSH_STATE_KEY = 'amasushi-push-state';
+function savePushState() {
+  try {
+    sessionStorage.setItem(PUSH_STATE_KEY, JSON.stringify({
+      suppressed: !!promptSuppressed,
+      reason: lastPushFailureReason || ''
+    }));
+  } catch (e) {}
+}
+
+function restorePushState() {
+  try {
+    const raw = sessionStorage.getItem(PUSH_STATE_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (saved && saved.suppressed) {
+      promptSuppressed = true;
+      lastPushFailureReason = saved.reason || 'permission_default';
+    }
+  } catch (e) {}
 }
 
 function loadFirebaseAuth() {
@@ -1269,6 +1294,7 @@ function applyAuthState(user) {
     lastPushFailureReason = null;
     promptSuppressed = false;
     permissionRequestInProgress = false;
+    savePushState();
     refreshPushUi();
     closeAdminDashboard();
     closeAreaModal();
@@ -1278,7 +1304,11 @@ function applyAuthState(user) {
   ensureMessagingServiceWorker();
   if ('Notification' in window) {
     if (Notification.permission === 'default') {
-      setPushStatus('disabled', 'permission_default');
+      if (promptSuppressed) {
+        setPushStatus(lastPushFailureReason === 'in_app_browser' ? 'in_app_browser' : 'prompt_suppressed');
+      } else {
+        setPushStatus('disabled', 'permission_default');
+      }
     } else if (Notification.permission === 'granted') {
       startPushSetup('auth');
     } else {
@@ -2272,7 +2302,9 @@ function setPushStatus(state, reason) {
   } else if (state === 'permission_denied') {
     status.textContent = 'الإشعارات: مرفوضة من كروم، وكروم مش هيسأل تاني لوحده. افتح ⋮ ← الإعدادات ← إعدادات الموقع ← الإشعارات ← amasushi-prices.vercel.app ← سماح، واتأكد إن إشعارات تطبيق كروم نفسه مفتوحة من إعدادات الأندرويد ← التطبيقات ← Chrome ← الإشعارات، وبعدها اعمل تحديث.';
   } else {
-    status.textContent = `الإشعارات: غير مفعّلة ❌ (السبب: ${reason})`;
+    status.textContent = reason === 'unavailable'
+      ? 'الإشعارات: توكن الإشعارات اتجاب بس مش اتسجل على السيرفر (مش قادر يوصل Firestore). بيحاول تاني لوحده. لو الرسالة فضلت، اقفل مانع الإعلانات أو الـVPN في المتصفح وجرب تاني.'
+      : `الإشعارات: غير مفعّلة ❌ (السبب: ${reason})`;
   }
 }
 
@@ -2585,6 +2617,7 @@ async function reenablePush() {
       promptSuppressed = true;
       lastPushFailureReason = env.inApp ? 'in_app_browser' : 'permission_default';
       tracePush('prompt_not_shown', env.inApp ? 'in_app_browser' : 'chrome_suppressed');
+      savePushState();
       setPushStatus(env.inApp ? 'in_app_browser' : 'prompt_suppressed');
     }
   } catch (e) {
@@ -2610,6 +2643,7 @@ function startPushSetup(source) {
   pushSetupPromise = runSetup(epoch).finally(() => {
     pushSetupInProgress = false;
     pushSetupPromise = null;
+    refreshPushUi();
   });
   return pushSetupPromise;
 }
@@ -2684,6 +2718,7 @@ async function runSetup(epoch) {
     pushRegistrationComplete = true;
     lastPushFailureReason = null;
     promptSuppressed = false;
+    savePushState();
     tracePush('push_enabled', 'token_len=' + token.length);
     setPushStatus('enabled');
     refreshPushUi();
@@ -2694,6 +2729,15 @@ async function runSetup(epoch) {
     tracePush('enable_admin_push_error', reason);
     setPushStatus('disabled', reason);
     console.warn('FCM setup failed:', reason);
+    // 'unavailable' = كود Firestore نفسه: التوكن اتجاب بس مش قادر يوصل السيرفر
+    if (reason === 'unavailable' && !pushRetryScheduled) {
+      pushRetryScheduled = true;
+      tracePush('push_retry_scheduled', '3000ms');
+      setTimeout(() => {
+        pushRetryScheduled = false;
+        startPushSetup('retry');
+      }, 3000);
+    }
     refreshPushUi();
   }
 }
@@ -3030,6 +3074,7 @@ function initSidebarSwipe() {
 }
 
 initSidebarSwipe();
+restorePushState();
 tracePush('page_load', 'admin=' + (localStorage.getItem('isAdmin') === 'true'));
 // Init UI state on load
 loadCustomAreas();
