@@ -27,6 +27,9 @@
 <!-- Fuse.js -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/fuse.js/7.0.0/fuse.min.js"></script>
 
+<!-- Anime.js — حركات خفيفة وراقية (متوافق ومستقر) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/animejs/3.2.2/anime.min.js"></script>
+
 <!-- Firebase SDK -->
 <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-app-check-compat.js"></script>
@@ -209,9 +212,17 @@ h1 {
   padding: 15px 20px;
   border-bottom: 1px solid var(--border);
   display: flex; justify-content: space-between; align-items: center;
-  animation: fadeIn 0.3s ease;
+  /* Anime.js يتولى الظهور عند التوفر — CSS fallback خفيف */
 }
 .result-item:last-child { border-bottom: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .result-item {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
 
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(8px); }
@@ -234,9 +245,14 @@ h1 {
   padding: 8px 12px; border-radius: 12px;
   font-size: 18px; font-weight: bold;
   min-width: 85px; text-align: center;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+  box-shadow: 0 2px 8px rgba(39, 174, 96, 0.25);
 }
 .price-label { font-size: 9px; display: block; font-weight: normal; margin-bottom: 2px; }
-.price-tag.high { background: var(--price-high); }
+.price-tag.high {
+  background: var(--price-high);
+  box-shadow: 0 2px 8px rgba(231, 76, 60, 0.25);
+}
 
 .map-btn {
   display: block; margin-top: 6px;
@@ -245,8 +261,13 @@ h1 {
   padding: 4px 10px; border-radius: 8px;
   text-decoration: none; text-align: center;
   -webkit-tap-highlight-color: transparent;
+  transition: transform 0.15s ease, opacity 0.15s ease, background 0.15s ease;
 }
-.map-btn:active { opacity: 0.8; }
+.map-btn:active { opacity: 0.85; transform: scale(0.96); }
+
+.result-item:active {
+  background: color-mix(in srgb, var(--primary) 6%, transparent);
+}
 
 .no-data { color: var(--text-3); margin-top: 150px; font-size: 16px; }
 
@@ -882,6 +903,73 @@ body.sb-dragging * {
 <script src="search-utils.js"></script>
 <script>
 const { normalizeArabic, isRowNumberQuery, matchesRowNumber, buildMapUrl } = window.AmaSushiSearch;
+
+// ──────────────────────────────────────────────────
+// Anime.js helpers — حركات آمنة وخفيفة
+// ──────────────────────────────────────────────────
+const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function canAnimate() {
+  return !prefersReducedMotion && typeof anime === 'function';
+}
+
+function safeAnimate(targets, params) {
+  if (!canAnimate() || !targets) return null;
+  try {
+    return anime(Object.assign({ easing: 'easeOutCubic' }, params, { targets: targets }));
+  } catch (e) {
+    console.warn('Animation skipped:', e);
+    return null;
+  }
+}
+
+function animateResultsEntrance() {
+  if (!canAnimate()) return;
+  const items = document.querySelectorAll('#resultsBox .result-item');
+  if (!items.length) return;
+  // reset initial state
+  items.forEach(el => {
+    el.style.opacity = '0';
+    el.style.transform = 'translateY(14px)';
+  });
+  safeAnimate(items, {
+    opacity: [0, 1],
+    translateY: [14, 0],
+    delay: anime.stagger(45, { start: 30 }),
+    duration: 420,
+    easing: 'easeOutCubic',
+    complete: function() {
+      items.forEach(el => {
+        el.style.opacity = '';
+        el.style.transform = '';
+      });
+    }
+  });
+}
+
+function animateAppEntrance() {
+  if (!canAnimate()) return;
+  const els = document.querySelectorAll('.app-container > .app-logo, .app-container > h1, .app-container > .sub-title, .app-container > .last-update, .app-container > .search-wrap');
+  if (!els.length) return;
+  els.forEach(el => {
+    el.style.opacity = '0';
+    el.style.transform = 'translateY(12px)';
+  });
+  safeAnimate(els, {
+    opacity: [0, 1],
+    translateY: [12, 0],
+    delay: anime.stagger(70, { start: 80 }),
+    duration: 520,
+    easing: 'easeOutCubic',
+    complete: function() {
+      els.forEach(el => {
+        el.style.opacity = '';
+        el.style.transform = '';
+      });
+    }
+  });
+}
+
 // ──────────────────────────────────────────────────
 // Firebase Init
 // ──────────────────────────────────────────────────
@@ -1475,6 +1563,8 @@ function runSearch() {
         </div>
       </div>`;
     }).join('');
+    // ظهور متدرج أنيق لنتائج البحث
+    requestAnimationFrame(() => animateResultsEntrance());
   } else {
     box.innerHTML = '<div class="no-data">لا توجد منطقة مطابقة، جرب كلمة مختلفة 🔎</div>';
   }
@@ -2740,12 +2830,16 @@ initSidebarSwipe();
 loadCustomAreas();
 if (localStorage.getItem('isAdmin') === 'true') renderLoggedState();
 
-// Auto-hide intro overlay
+// Auto-hide intro overlay ثم دخول ناعم للعناصر الرئيسية
 window.addEventListener('load', () => {
   const intro = document.getElementById('introOverlay');
   setTimeout(() => {
     intro.classList.add('intro-hide');
-    setTimeout(() => intro.remove(), 3500);
+    // بعد اختفاء الـ intro نبدأ ظهور المحتوى بهدوء
+    setTimeout(() => {
+      if (intro && intro.parentNode) intro.remove();
+      animateAppEntrance();
+    }, 900);
   }, 1500);
 });
 
