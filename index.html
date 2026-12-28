@@ -501,6 +501,7 @@ body.sb-dragging * {
 .push-banner-title { font-size: 11px; font-weight: 700; line-height: 1.5; }
 .push-banner-steps { display: none; margin-top: 3px; color: var(--adm-muted); font-size: 10px; line-height: 1.5; }
 #pushActivationBanner.denied .push-banner-steps,
+#pushActivationBanner.auto-denied .push-banner-steps,
 #pushActivationBanner.prompt-suppressed .push-banner-steps,
 #pushActivationBanner.in-app .push-banner-steps { display: block; }
 .push-banner-action {
@@ -1176,6 +1177,8 @@ function restorePushState() {
     if (saved && saved.suppressed) {
       promptSuppressed = true;
       lastPushFailureReason = saved.reason || 'permission_default';
+    } else if (saved && saved.reason === 'android_notifications_blocked') {
+      lastPushFailureReason = saved.reason;
     }
   } catch (e) {}
 }
@@ -1306,6 +1309,8 @@ function applyAuthState(user) {
     if (Notification.permission === 'default') {
       if (promptSuppressed) {
         setPushStatus(lastPushFailureReason === 'in_app_browser' ? 'in_app_browser' : 'prompt_suppressed');
+      } else if (lastPushFailureReason === 'android_notifications_blocked') {
+        setPushStatus('auto_denied');
       } else {
         setPushStatus('disabled', 'permission_default');
       }
@@ -2299,6 +2304,8 @@ function setPushStatus(state, reason) {
     status.textContent = 'الإشعارات: الصفحة مفتوحة جوه تطبيق (جوجل/واتساب/فيسبوك) والتطبيقات دي بتخفي طلب الإذن. افتح الرابط في كروم: من قائمة التطبيق ⋮ ← «فتح في Chrome»، وبعدها اضغط تفعيل الإشعارات.';
   } else if (state === 'pending') {
     status.textContent = 'الإشعارات: جاري التفعيل...';
+  } else if (state === 'auto_denied') {
+    status.textContent = 'الإشعارات: كروم رفض الطلب في لحظة من غير ما يعرض أي نافذة، والإذن لسه «default» — يعني إشعارات تطبيق كروم نفسه مقفولة من إعدادات الأندرويد. افتح إعدادات الأندرويد ← التطبيقات ← Chrome ← الإشعارات ← شغّلها، وبعدين ارجع واعمل تحديث. واتأكد إن الصفحة مفتوحة في كروم نفسه (اكتب العنوان في شريط العنوان، مش من جوه تطبيق تاني).';
   } else if (state === 'permission_denied') {
     status.textContent = 'الإشعارات: مرفوضة من كروم، وكروم مش هيسأل تاني لوحده. افتح ⋮ ← الإعدادات ← إعدادات الموقع ← الإشعارات ← amasushi-prices.vercel.app ← سماح، واتأكد إن إشعارات تطبيق كروم نفسه مفتوحة من إعدادات الأندرويد ← التطبيقات ← Chrome ← الإشعارات، وبعدها اعمل تحديث.';
   } else {
@@ -2367,6 +2374,9 @@ function refreshPushStatus() {
   }
   if (permissionRequestInProgress) {
     setPushStatus('permission_pending');
+  } else if (lastPushFailureReason === 'android_notifications_blocked'
+      && 'Notification' in window && Notification.permission === 'default') {
+    setPushStatus('auto_denied');
   } else if (promptSuppressed && 'Notification' in window && Notification.permission === 'default') {
     setPushStatus(lastPushFailureReason === 'in_app_browser' ? 'in_app_browser' : 'prompt_suppressed');
   } else if (!('Notification' in window) || Notification.permission === 'default') {
@@ -2403,24 +2413,28 @@ function refreshPushActivationBanner() {
   const shouldShow = isAdminSession() && !pushSetupInProgress && !isPushBannerDismissed()
     && (permission !== 'granted' || !pushRegistrationComplete);
   const denied = permission === 'denied';
+  const autoDenied = permission === 'default' && lastPushFailureReason === 'android_notifications_blocked';
   const suppressed = promptSuppressed && permission === 'default';
   const inApp = env.inApp && permission === 'default';
   const title = document.getElementById('pushBannerTitle');
   const steps = document.getElementById('pushBannerSteps');
   if (title) {
     if (inApp) title.textContent = '🔔 الإشعارات مش هتشتغل من جوه التطبيق ده';
+    else if (autoDenied) title.textContent = '🔔 إشعارات كروم مقفولة من إعدادات الأندرويد';
     else if (suppressed) title.textContent = '🔔 كروم ما عرضش طلب الإذن';
     else if (denied) title.textContent = '🔔 الإشعارات مرفوضة من كروم';
     else title.textContent = '🔔 الإشعارات مقفولة. اضغط لتفعيلها';
   }
   if (steps) {
     if (inApp) steps.textContent = 'افتح الرابط في كروم: من قائمة التطبيق (⋮) ← «فتح في Chrome»، وبعدها اضغط تفعيل الإشعارات.';
+    else if (autoDenied) steps.textContent = 'إعدادات الأندرويد ← التطبيقات ← Chrome ← الإشعارات ← شغّلها. وبعدين ارجع للصفحة واعمل تحديث واضغط تفعيل تاني.';
     else if (suppressed) steps.textContent = getPromptSuppressedSteps();
     else if (denied) steps.textContent = getPermissionDeniedSteps();
     else steps.textContent = 'هيظهر طلب إذن من كروم، اضغط «سماح».';
   }
   banner.classList.toggle('show', shouldShow);
   banner.classList.toggle('denied', denied);
+  banner.classList.toggle('auto-denied', autoDenied);
   banner.classList.toggle('prompt-suppressed', suppressed);
   banner.classList.toggle('in-app', inApp);
   const button = banner.querySelector('.push-banner-action');
@@ -2611,8 +2625,13 @@ async function reenablePush() {
     autoAttempted = false;
     if (permission === 'denied') {
       promptSuppressed = false;
-      lastPushFailureReason = 'permission_denied';
-      setPushStatus('permission_denied');
+      // كروم على أندرويد بيرجع denied فورًا والإذن بيفضل default لما إشعارات
+      // تطبيق كروم نفسه مقفولة من إعدادات الأندرويد (مش رفض من المستخدم)
+      const stillDefault = 'Notification' in window && Notification.permission === 'default';
+      lastPushFailureReason = stillDefault ? 'android_notifications_blocked' : 'permission_denied';
+      tracePush('denied_without_state_change', stillDefault ? 'true' : 'false');
+      savePushState();
+      setPushStatus(stillDefault ? 'auto_denied' : 'permission_denied');
     } else {
       promptSuppressed = true;
       lastPushFailureReason = env.inApp ? 'in_app_browser' : 'permission_default';
