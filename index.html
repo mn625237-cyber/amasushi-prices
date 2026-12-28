@@ -706,7 +706,7 @@ body.sb-dragging * {
 }
 #introOverlay.intro-hide {
   animation: introOverlayFadeOut .4s ease-in forwards;
-  animation-delay: 2.7s;
+  animation-delay: 0s;
   pointer-events: none;
 }
 @keyframes introOverlayFadeOut {
@@ -905,18 +905,36 @@ body.sb-dragging * {
 const { normalizeArabic, isRowNumberQuery, matchesRowNumber, buildMapUrl } = window.AmaSushiSearch;
 
 // ──────────────────────────────────────────────────
-// Anime.js helpers — حركات آمنة وخفيفة
+// Anime.js helpers - حركات آمنة وخفيفة
 // ──────────────────────────────────────────────────
 const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const EASE_OUT = 'easeOutCubic';
+const EASE_IN  = 'easeInQuad';
+
+// توقيتات الإنترو (مللي ثانية من حدث load)
+const INTRO_HOLD_MS     = 1200; // ثبات الشعار
+const INTRO_FADE_MS     = 400;  // فيد الخروج
+const INTRO_ENTRANCE_MS = 400;  // ظهور عناصر الصفحة
+const INTRO_MAX_MS      = 1900; // سقف: الإنترو ما يفضلش على الشاشة بعد كده أبدًا
 
 function canAnimate() {
-  return !prefersReducedMotion && typeof anime === 'function';
+  return !prefersReducedMotion &&
+         typeof anime === 'function' &&
+         typeof anime.timeline === 'function' &&
+         typeof anime.stagger === 'function';
+}
+
+function showNow(els) {
+  els.forEach(el => {
+    el.style.opacity = '';
+    el.style.transform = '';
+  });
 }
 
 function safeAnimate(targets, params) {
   if (!canAnimate() || !targets) return null;
   try {
-    return anime(Object.assign({ easing: 'easeOutCubic' }, params, { targets: targets }));
+    return anime(Object.assign({ easing: EASE_OUT }, params, { targets: targets }));
   } catch (e) {
     console.warn('Animation skipped:', e);
     return null;
@@ -927,24 +945,18 @@ function animateResultsEntrance() {
   const items = document.querySelectorAll('#resultsBox .result-item');
   if (!items.length) return;
 
-  // لو مفيش حركة → اظهر النتائج فوراً (أمان)
-  if (!canAnimate()) {
-    items.forEach(el => {
-      el.style.opacity = '';
-      el.style.transform = '';
-    });
-    return;
-  }
-
-  // سقف: أول 12 نتيجة فقط تتحرك، الباقي يظهر فوري
+  // سقف: أول 12 نتيجة فقط تتحرك، الباقي يظهر فورًا
   const maxAnimated = 12;
   const toAnimate = Array.from(items).slice(0, maxAnimated);
   const rest = Array.from(items).slice(maxAnimated);
 
-  rest.forEach(el => {
-    el.style.opacity = '';
-    el.style.transform = '';
-  });
+  showNow(rest);
+
+  // لو مفيش حركة → اظهر النتائج فورًا (أمان)
+  if (!canAnimate()) {
+    showNow(toAnimate);
+    return;
+  }
 
   toAnimate.forEach(el => {
     el.style.opacity = '0';
@@ -956,33 +968,31 @@ function animateResultsEntrance() {
     translateY: [12, 0],
     delay: anime.stagger(18, { start: 20 }),
     duration: 360,
-    easing: 'easeOutCubic',
+    easing: EASE_OUT,
     complete: function() {
-      toAnimate.forEach(el => {
-        el.style.opacity = '';
-        el.style.transform = '';
-      });
+      showNow(toAnimate);
     }
   });
 
-  // لو الحركة فشلت لأي سبب → اظهر كل حاجة فوراً
-  if (!anim) {
-    toAnimate.forEach(el => {
-      el.style.opacity = '';
-      el.style.transform = '';
-    });
-  }
+  // لو الحركة فشلت لأي سبب → اظهر كل حاجة فورًا
+  if (!anim) showNow(toAnimate);
 }
 
-function animateAppEntrance() {
-  const els = document.querySelectorAll('.app-container > .app-logo, .app-container > h1, .app-container > .sub-title, .app-container > .last-update, .app-container > .search-wrap');
-  if (!els.length) return;
+// إنترو واحد: ثبات → فيد الخروج → دخول العناصر (timeline واحدة)
+function runIntro() {
+  const intro = document.getElementById('introOverlay');
+  const els = Array.from(document.querySelectorAll('.app-container > .app-logo, .app-container > h1, .app-container > .sub-title, .app-container > .last-update, .app-container > .search-wrap'));
 
+  const removeIntro = () => { if (intro && intro.parentNode) intro.remove(); };
+
+  // شبكات أمان: الإنترو ما يفضلش بعد INTRO_MAX_MS، والعناصر تظهر مهما حصل في الحركة
+  setTimeout(removeIntro, INTRO_MAX_MS);
+  setTimeout(() => showNow(els), INTRO_MAX_MS + 800);
+
+  // تقليل الحركة أو غياب anime → إظهار المحتوى فورًا بدون حركة
   if (!canAnimate()) {
-    els.forEach(el => {
-      el.style.opacity = '';
-      el.style.transform = '';
-    });
+    showNow(els);
+    removeIntro();
     return;
   }
 
@@ -991,26 +1001,29 @@ function animateAppEntrance() {
     el.style.transform = 'translateY(10px)';
   });
 
-  const anim = safeAnimate(els, {
-    opacity: [0, 1],
-    translateY: [10, 0],
-    delay: anime.stagger(50, { start: 40 }),
-    duration: 400,
-    easing: 'easeOutCubic',
-    complete: function() {
-      els.forEach(el => {
-        el.style.opacity = '';
-        el.style.transform = '';
-      });
-    }
-  });
+  const tl = anime.timeline({ easing: EASE_OUT });
+  tl.add({
+      targets: intro,
+      opacity: [1, 1],
+      duration: INTRO_HOLD_MS
+    })
+    .add({
+      targets: intro,
+      opacity: [1, 0],
+      duration: INTRO_FADE_MS,
+      easing: EASE_IN,
+      complete: removeIntro          // الإزالة بعد ما الفيد يخلص
+    })
+    .add({
+      targets: els,
+      opacity: [0, 1],
+      translateY: [10, 0],
+      delay: anime.stagger(50),
+      duration: INTRO_ENTRANCE_MS
+    }, '-=150');                     // يبدأ قبل نهاية الفيد بـ150ms
 
-  if (!anim) {
-    els.forEach(el => {
-      el.style.opacity = '';
-      el.style.transform = '';
-    });
-  }
+  // ضمان أخير: مهما حصل في الحركة، العناصر تظهر
+  tl.finished.then(() => showNow(els)).catch(() => showNow(els));
 }
 
 // ──────────────────────────────────────────────────
@@ -2873,20 +2886,8 @@ initSidebarSwipe();
 loadCustomAreas();
 if (localStorage.getItem('isAdmin') === 'true') renderLoggedState();
 
-// Auto-hide intro overlay ثم دخول ناعم للعناصر الرئيسية
-window.addEventListener('load', () => {
-  const intro = document.getElementById('introOverlay');
-  setTimeout(() => {
-    intro.classList.add('intro-hide');
-    // نبدأ حركة المحتوى مع بداية الفيد (مش بعد 900ms زيادة)
-    setTimeout(() => {
-      animateAppEntrance();
-    }, 200);
-    setTimeout(() => {
-      if (intro && intro.parentNode) intro.remove();
-    }, 700);
-  }, 1200);
-});
+// Auto-hide intro overlay ثم دخول ناعم للعناصر الرئيسية - timeline واحدة
+window.addEventListener('load', runIntro);
 
 // Initial startup logs
 logVisit();
