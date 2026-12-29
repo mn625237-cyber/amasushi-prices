@@ -8,7 +8,7 @@
 <meta http-equiv="Expires" content="0">
 
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f8f9fa">
 <meta name="theme-color" media="(prefers-color-scheme: dark)"  content="#111827">
 <title>اسعار التوصيل - اما سوشي</title>
@@ -46,11 +46,14 @@
   --bg:             #f8f9fa;
   --surface:        #ffffff;
   --text-1:         #2c3e50;
-  --text-2:         #7f8c8d;
-  --text-3:         #bdc3c7;
+  --text-2:         #5f6f71;
+  --text-3:         #5b6b73;
   --border:         #f1f1f1;
   --primary:        #e67e22;
   --primary-hover:  #d35400;
+  /* ألوان آمنة للتباين (WCAG AA): نص برتقالي وزر بخلفية برتقالية */
+  --primary-ink:    #a8500a;
+  --primary-cta:    #a8500a;
   --primary-glow:   rgba(230, 126, 34, 0.20);
   --card-shadow:    0 10px 30px rgba(0,0,0,0.08);
   --price-ok:       #27ae60;
@@ -74,10 +77,11 @@
     --surface:     #1f2937;
     --text-1:      #f1f5f9;
     --text-2:      #94a3b8;
-    --text-3:      #475569;
+    --text-3:      #94a3b8;
     --border:      #374151;
     --primary-glow: rgba(230, 126, 34, 0.12);
     --card-shadow: 0 10px 30px rgba(0,0,0,0.35);
+    --primary-ink: #f0a04b;
 
     /* Admin / Sidebar — Dark Mode */
     --adm-bg:        #0f1117;
@@ -85,7 +89,7 @@
     --adm-surface-2: #111827;
     --adm-border:    #2d3148;
     --adm-text:      #e2e8f0;
-    --adm-muted:     #64748b;
+    --adm-muted:     #94a3b8;
     --adm-secondary: #94a3b8;
   }
 }
@@ -132,7 +136,7 @@ body {
 }
 
 h1 {
-  color: var(--primary);
+  color: var(--primary-ink);
   font-size: 20px;
   margin: 0 0 5px 0;
   display: flex; align-items: center; justify-content: center; gap: 10px;
@@ -300,7 +304,7 @@ h1 {
   -webkit-tap-highlight-color: transparent;
 }
 #menuBtn:active   { transform: scale(0.9); }
-#menuBtn.is-open  { background: var(--primary); color: white; border-color: var(--primary); }
+#menuBtn.is-open  { background: var(--primary-cta); color: white; border-color: var(--primary-cta); } }
 
 
 /* ============================================================
@@ -359,7 +363,7 @@ body.sb-dragging * {
   flex-shrink: 0;
 }
 .sb-hdr-title {
-  font-size: 15px; font-weight: 700; color: var(--primary);
+  font-size: 15px; font-weight: 700; color: var(--primary-ink);
   display: flex; align-items: center; gap: 8px;
 }
 .sb-close-btn {
@@ -432,7 +436,7 @@ body.sb-dragging * {
 .a-input:focus { border-color: var(--primary); }
 .a-login-btn {
   width: 100%; padding: 12px;
-  background: var(--primary); border: none; border-radius: 10px;
+  background: var(--primary-cta); border: none; border-radius: 10px;
   color: white; font-family: 'Cairo', sans-serif;
   font-size: 14px; font-weight: 700;
   cursor: pointer; transition: background 0.2s;
@@ -470,7 +474,7 @@ body.sb-dragging * {
 }
 .a-logout-btn:active { background: #ef4444; color: white; border-color: #ef4444; }
 .a-push-status { font-size: 11px; color: var(--adm-muted); text-align: center; line-height: 1.6; }
-.a-push-diagnostics { display: none; font-size: 9px; color: #94a3b8; line-height: 1.6; word-break: break-word; }
+.a-push-diagnostics { display: none; font-size: 9px; color: var(--adm-muted); line-height: 1.6; word-break: break-word; }
 .a-push-diagnostics.show { display: block; }
 .a-tech-toggle {
   align-self: center; padding: 2px 6px; border: 0; background: transparent;
@@ -506,7 +510,7 @@ body.sb-dragging * {
 #pushActivationBanner.in-app .push-banner-steps { display: block; }
 .push-banner-action {
   flex: 0 0 auto; padding: 7px 10px; border: none; border-radius: 8px;
-  background: var(--primary); color: white; font-family: 'Cairo', sans-serif;
+  background: var(--primary-cta); color: white; font-family: 'Cairo', sans-serif;
   font-size: 11px; font-weight: 700; cursor: pointer;
 }
 #pushActivationBanner.denied .push-banner-action,
@@ -535,7 +539,7 @@ body.sb-dragging * {
   flex-shrink: 0;
 }
 .ao-title {
-  font-size: 15px; font-weight: 700; color: var(--primary);
+  font-size: 15px; font-weight: 700; color: var(--primary-ink);
   display: flex; align-items: center; gap: 8px;
 }
 .ao-hdr-right { display: flex; align-items: center; gap: 8px; }
@@ -567,7 +571,7 @@ body.sb-dragging * {
   border-radius: 14px; padding: 14px; text-align: center;
 }
 .ao-card-icon { font-size: 20px; margin-bottom: 5px; }
-.ao-card-num  { font-size: 26px; font-weight: 700; color: var(--primary); line-height: 1; }
+.ao-card-num  { font-size: 26px; font-weight: 700; color: var(--primary-ink); line-height: 1; }
 .ao-card-lbl  { font-size: 10px; color: var(--adm-muted); margin-top: 4px; }
 
 /* Section block */
@@ -640,7 +644,7 @@ body.sb-dragging * {
   transition: background 0.2s, opacity 0.15s;
   line-height: 1;
 }
-.clear-btn:active { background: var(--primary); }
+.clear-btn:active { background: var(--primary-cta); }
 
 /* ============================================================
    INTRO OVERLAY — يظهر عند كل ��تح للموقع
@@ -739,6 +743,26 @@ body.sb-dragging * {
 @media (prefers-reduced-motion: reduce) {
   #introOverlay, #introOverlay * { animation-duration: 0.01ms !important; animation-delay: 0s !important; }
 }
+
+/* ============================================================
+   TAP TARGETS — 44×44px كحد أدنى (WCAG 2.5.5)
+   ============================================================ */
+.mic-btn, .clear-btn {
+  min-width: 44px; min-height: 44px; padding: 0;
+  display: flex; align-items: center; justify-content: center;
+}
+.mic-btn { right: 3px; color: var(--text-1); }
+.clear-btn { left: 3px; }
+.search-box { padding-left: 50px; }
+.sb-close-btn, .ao-close-btn, .push-banner-close {
+  min-width: 44px; min-height: 44px;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.ao-logout-txt { min-width: 44px; min-height: 44px; padding: 0 10px; }
+.push-banner-action { min-height: 44px; padding: 0 14px; }
+.a-tech-toggle { min-height: 44px; padding: 0 10px; }
+.a-login-btn, .a-open-dash, .a-logout-btn { min-height: 44px; }
+.sb-acc-head, .ao-logout-txt, .ao-close-btn { touch-action: manipulation; }
 </style>
 </head>
 <body>
@@ -2138,7 +2162,7 @@ async function loadDashboard() {
 
   } catch(e) {
     body.innerHTML = `<div class="ao-loading">خطأ في تحميل البيانات 😥<br>
-      <small style="color:#475569">${escapeHtml(e.message)}</small></div>`;
+      <small style="color:var(--adm-muted)">${escapeHtml(e.message)}</small></div>`;
   }
 }
 
